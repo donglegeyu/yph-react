@@ -11,6 +11,8 @@ export interface Domain {
   createTime: string
   updateTime: string
   deleted: number
+  /** P3 临时授权：门禁卡到期时间（仅按用户查询域时返回，永久授权为空） */
+  expireAt?: string | null
 }
 
 export interface SysUser {
@@ -108,6 +110,16 @@ export function useDomains() {
     updateDomainStatus,
     deleteDomain,
   }
+}
+
+/** P3 临时授权：临时域名称后追加「剩 N 天」（CompanySidebar 域切换器仅渲染 domainName） */
+export function formatDomainLabels(list: Domain[]): Domain[] {
+  const now = Date.now()
+  return list.map((d) => {
+    if (!d.expireAt) return d
+    const days = Math.max(1, Math.ceil((new Date(d.expireAt).getTime() - now) / 86_400_000))
+    return { ...d, domainName: `${d.domainName}（剩 ${days} 天）` }
+  })
 }
 
 export function useSysUsers() {

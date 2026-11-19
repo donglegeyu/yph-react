@@ -74,6 +74,7 @@ const fields: FieldDefinition[] = [
   { key: 'reason', label: '申请理由', type: 'item', hideInFilter: true },
   { key: 'createTime', label: '申请时间', type: 'item', width: 170, hideInFilter: true },
   { key: 'grantTime', label: '授权时间', type: 'item', width: 170, hideInFilter: true },
+  { key: 'rejectComment', label: '拒绝理由', type: 'item', hideInFilter: true },
   { key: 'action', label: '操作', type: 'item', width: 90, fixed: 'right', hideInFilter: true },
 ]
 
@@ -84,6 +85,7 @@ const defaultColumnFields: ColumnField[] = [
   { key: 'reason', label: '申请理由', visible: true },
   { key: 'createTime', label: '申请时间', visible: true, width: 170 },
   { key: 'grantTime', label: '授权时间', visible: true, width: 170 },
+  { key: 'rejectComment', label: '拒绝理由', visible: true },
 ]
 
 function fmtTime(value?: string | null) {
@@ -246,6 +248,16 @@ export default function MyApply() {
           if (column.key === 'reason') return <>{item.reason || '-'}</>
           if (column.key === 'createTime') return <>{fmtTime(item.createTime)}</>
           if (column.key === 'grantTime') return <>{fmtTime(item.grantTime)}</>
+          if (column.key === 'rejectComment') {
+            return (
+              <div
+                style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                title={item.rejectComment || undefined}
+              >
+                {item.rejectComment || '-'}
+              </div>
+            )
+          }
           if (column.key === 'action') {
             return (
               <ActionCell

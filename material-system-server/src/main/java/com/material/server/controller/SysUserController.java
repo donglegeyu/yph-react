@@ -156,6 +156,12 @@ public class SysUserController {
         if (days != null && !String.valueOf(days).isBlank()) {
             expireDays = Integer.valueOf(String.valueOf(days));
         }
+        if (expireDays != null && (expireDays < 1 || expireDays > 30)) {
+            Map<String, Object> err = new HashMap<>();
+            err.put("code", 400);
+            err.put("message", "授权期限仅支持 1-30 天");
+            return err;
+        }
         sysUserService.assignDomains(id, domainIds, expireDays);
         auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + id,
                 Map.of("action", "assignDomains", "domainIds", Arrays.toString(domainIds),

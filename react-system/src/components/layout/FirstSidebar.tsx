@@ -8,6 +8,7 @@ import CustomNavPanel from './CustomNavPanel'
 import NotifyBell from './NotifyBell'
 import type { Domain } from '@/types'
 import { useDomains, useSysUsers } from '@/hooks'
+import { formatDomainLabels } from '@/hooks/useDomainPermission'
 import { getMenuIconName as getIconName } from '@/constants/menuIconMap'
 import './FirstSidebar.scss'
 import logoImg from '@/assets/logo-dl.svg'
@@ -137,7 +138,7 @@ export default function FirstSidebar() {
   const loadUserDomains = useCallback(async (): Promise<Domain[]> => {
     const userId = getCurrentUserId()
     const userDomains = await fetchUserDomains(userId)
-    if (userDomains.length > 0) return userDomains
+    if (userDomains.length > 0) return formatDomainLabels(userDomains)
     return await fetchAllDomains()
   }, [fetchUserDomains, fetchAllDomains, getCurrentUserId])
 
