@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,11 +42,15 @@ public class ApprovalClient {
     /**
      * 代业务单据发起审批（三态）。
      *
+     * @param deptId             发起人部门 id（落 appr_business_link.applicant_dept_id，可为 null）
+     * @param applicantDeptChain P4 组织架构审批：发起人部门链（本人部门→根，含各级 leaderUserId），
+     *                           供审批侧 orgResolver 表达式解析审批人；可为 null/空（旧流程不受影响）
      * @return data 原样 Map：result=started 时含 instanceId/businessNo/processKey；
      *         result=passedThrough 时含 reason。错误（必审未就绪等）直接抛 IllegalStateException。
      */
     public Map<String, String> startInstance(String businessType, Long businessId, String businessNo, String title,
-                                             Object formData, Long applicantId, String applicantName) {
+                                             Object formData, Long applicantId, String applicantName,
+                                             Long deptId, List<Map<String, Object>> applicantDeptChain) {
         Map<String, Object> body = new HashMap<>();
         body.put("businessType", businessType);
         body.put("businessId", businessId);
@@ -54,6 +59,8 @@ public class ApprovalClient {
         body.put("formData", formData);
         body.put("applicantId", applicantId);
         body.put("applicantName", applicantName);
+        body.put("deptId", deptId);
+        body.put("applicantDeptChain", applicantDeptChain);
 
         Map<?, ?> result = postForMap("/internal/instances", body);
         Map<String, String> data = new HashMap<>();

@@ -112,9 +112,11 @@ public class CraftsmanApplicationServiceImpl
             } catch (Exception e) {
                 formData = exist.getFormData();
             }
+            // 工匠申请无系统 userId（applicant 为姓名字符串），不注入部门链；
+            // 含组织架构节点的流程在此场景下走节点兜底规则
             Map<String, String> startResult = approvalClient.startInstance(BUSINESS_TYPE, exist.getId(),
                     exist.getApplicationNo(), "工匠申请-" + exist.getName() + "-" + exist.getApplicationNo(),
-                    formData, applicantId, applicantName);
+                    formData, applicantId, applicantName, null, null);
             if ("passedThrough".equals(startResult.get("result"))) {
                 // 免审直通：审批绑定未就绪且为 optional 模式，直接按审批通过落终态
                 log.info("工匠申请免审直通 applicationNo={} reason={}", exist.getApplicationNo(), startResult.get("reason"));
@@ -122,6 +124,13 @@ public class CraftsmanApplicationServiceImpl
                 return;
             }
             exist.setApprovalInstanceId(startResult.get("instanceId"));
+            // P4 pass 兜底：流程在审批中心启动线程内已自动走完时不会有任务、也不会再有终态回调
+            // （启动期同步回调早于本事务提交，会被回调幂等逻辑吞掉），
+            // 拿到响应后在当前事务内直接完成终态处理，并同步本地状态防止下方 updateById 用 pending 覆盖
+            if ("true".equals(startResult.get("autoFinished"))) {
+                onApprovalFinished(exist.getId(), startResult.get("instanceId"), "approved", "节点兜底自动通过");
+                exist.setStatus("approved");
+            }
             updateById(exist);
         } catch (Exception e) {
             log.error("发起审批失败，回滚申请单状态 applicationNo={}", exist.getApplicationNo(), e);

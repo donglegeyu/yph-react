@@ -13,8 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,6 +60,33 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
         }
 
         return buildTree(filtered);
+    }
+
+    @Override
+    public List<Map<String, Object>> getDeptChain(Long userId) {
+        List<Map<String, Object>> chain = new ArrayList<>();
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null || user.getDeptId() == null) {
+            return chain;
+        }
+        Long curDeptId = user.getDeptId();
+        Set<Long> visited = new HashSet<>();
+        int level = 1;
+        // 沿 parent_id 向上构建部门链；visited 防环，层数上限 20 兜底脏数据
+        while (curDeptId != null && curDeptId > 0 && visited.add(curDeptId) && chain.size() < 20) {
+            SysDept dept = getById(curDeptId);
+            if (dept == null) {
+                break;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("deptId", dept.getId());
+            item.put("deptName", dept.getDeptName());
+            item.put("level", level++);
+            item.put("leaderUserId", dept.getLeaderUserId());
+            chain.add(item);
+            curDeptId = dept.getParentId();
+        }
+        return chain;
     }
 
     private List<SysDept> buildTree(List<SysDept> list) {

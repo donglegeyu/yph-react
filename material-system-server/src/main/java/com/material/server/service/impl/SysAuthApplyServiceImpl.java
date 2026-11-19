@@ -11,6 +11,7 @@ import com.material.server.mapper.SysAuthApplyMapper;
 import com.material.server.mapper.SysUserDomainMapper;
 import com.material.server.service.AuditService;
 import com.material.server.service.SysAuthApplyService;
+import com.material.server.service.SysDeptService;
 import com.material.server.service.SysDomainService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,6 +43,7 @@ public class SysAuthApplyServiceImpl
 
     private final SysUserDomainMapper sysUserDomainMapper;
     private final SysDomainService sysDomainService;
+    private final SysDeptService sysDeptService;
     private final ApprovalClient approvalClient;
     private final AuditService auditService;
 
@@ -96,9 +99,12 @@ public class SysAuthApplyServiceImpl
             formData.put("目标域", domain.getDomainName());
             formData.put("申请理由", reason);
             formData.put("授权期限", tempDays == null ? "永久" : tempDays + " 天（临时授权）");
+            // P4 组织架构审批：发起时一次性注入部门链（链上第一条为本人部门）
+            List<Map<String, Object>> deptChain = sysDeptService.getDeptChain(applicantId);
+            Long deptId = deptChain.isEmpty() ? null : (Long) deptChain.get(0).get("deptId");
             Map<String, String> startResult = approvalClient.startInstance(BUSINESS_TYPE, entity.getId(),
                     "PA" + entity.getId(), "权限申请-" + domain.getDomainName() + "-" + applicantName,
-                    formData, applicantId, applicantName);
+                    formData, applicantId, applicantName, deptId, deptChain);
             if ("passedThrough".equals(startResult.get("result"))) {
                 // 防提权：权限申请不允许免审直通。置 failed 落库留痕（不抛异常，避免事务回滚丢失记录），
                 // 由 Controller 转错误提示
@@ -108,6 +114,13 @@ public class SysAuthApplyServiceImpl
                 return entity;
             }
             entity.setApprovalInstanceId(startResult.get("instanceId"));
+            // P4 pass 兜底：流程在审批中心启动线程内已自动走完（如 pass 全跳过）时不会产生任务、
+            // 也不会再有终态回调（启动期同步回调早于本事务提交，会被回调幂等逻辑吞掉）；
+            // 拿到响应后在当前事务内直接完成终态处理，并同步本地状态防止下方 updateById 用 pending 覆盖
+            if ("true".equals(startResult.get("autoFinished"))) {
+                onApprovalFinished(entity.getId(), startResult.get("instanceId"), "approved", "节点兜底自动通过");
+                entity.setStatus("approved");
+            }
             updateById(entity);
         } catch (Exception e) {
             log.error("发起审批失败，回滚申请单 applyId={}", entity.getId(), e);
