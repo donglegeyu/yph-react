@@ -337,6 +337,12 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .map(SysUserDomain::getDomainId)
                 .collect(Collectors.toList());
 
-        return sysDomainMapper.selectBatchIds(domainIds);
+        List<SysDomain> domains = sysDomainMapper.selectBatchIds(domainIds);
+        // P3 临时授权：透出门禁卡到期时间，前端域切换器展示「剩 N 天」
+        Map<Long, LocalDateTime> expireMap = userDomains.stream()
+                .filter(u -> u.getExpireAt() != null)
+                .collect(Collectors.toMap(SysUserDomain::getDomainId, SysUserDomain::getExpireAt, (a, b) -> a));
+        domains.forEach(d -> d.setExpireAt(expireMap.get(d.getId())));
+        return domains;
     }
 }

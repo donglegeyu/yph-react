@@ -80,6 +80,8 @@ export interface LoginResult {
 export interface Domain {
   id: number
   domainName: string
+  /** P3 临时授权：门禁卡到期时间（仅按用户查询域时返回，永久授权为空） */
+  expireAt?: string | null
 }
 
 // ========== 标签页 ==========

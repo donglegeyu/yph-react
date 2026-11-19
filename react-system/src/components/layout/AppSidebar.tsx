@@ -115,12 +115,22 @@ export default function AppSidebar() {
     return 1
   }, [])
 
+  /** P3 临时授权：临时域名称后追加「剩 N 天」（CompanySidebar 域切换器仅渲染 domainName） */
+  const withExpireLabel = useCallback((list: Domain[]): Domain[] => {
+    const now = Date.now()
+    return list.map((d) => {
+      if (!d.expireAt) return d
+      const days = Math.max(1, Math.ceil((new Date(d.expireAt).getTime() - now) / 86_400_000))
+      return { ...d, domainName: `${d.domainName}（剩 ${days} 天）` }
+    })
+  }, [])
+
   const loadUserDomains = useCallback(async (): Promise<Domain[]> => {
     const userId = getCurrentUserId()
     const userDomains = await fetchUserDomains(userId)
-    if (userDomains.length > 0) return userDomains
+    if (userDomains.length > 0) return withExpireLabel(userDomains)
     return await fetchAllDomains()
-  }, [fetchUserDomains, fetchAllDomains, getCurrentUserId])
+  }, [fetchUserDomains, fetchAllDomains, getCurrentUserId, withExpireLabel])
 
   useEffect(() => {
     async function loadDomains() {
