@@ -9,6 +9,7 @@ import com.material.server.service.PermissionDiagnoseService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -54,10 +55,11 @@ public class PermissionDiagnoseServiceImpl implements PermissionDiagnoseService 
         boolean platform = "PLATFORM".equals(user.getUserType());
         vo.setPlatform(platform);
 
-        // 1. 门禁卡
+        // 1. 门禁卡（P3 临时授权：过期门禁卡视为未持有）
         Long held = sysUserDomainMapper.selectCount(new LambdaQueryWrapper<SysUserDomain>()
                 .eq(SysUserDomain::getUserId, userId)
-                .eq(SysUserDomain::getDomainId, domainId));
+                .eq(SysUserDomain::getDomainId, domainId)
+                .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now())));
         PermissionDiagnoseVO.GateCard gateCard = new PermissionDiagnoseVO.GateCard();
         gateCard.setHeld(held != null && held > 0);
         gateCard.setMessage(gateCard.isHeld()

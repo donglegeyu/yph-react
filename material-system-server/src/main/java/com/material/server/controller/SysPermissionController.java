@@ -17,6 +17,7 @@ import com.material.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 @RestController
@@ -88,7 +89,9 @@ public class SysPermissionController {
         result.put("domain", domain);
 
         LambdaQueryWrapper<SysUserDomain> query = new LambdaQueryWrapper<>();
-        query.eq(SysUserDomain::getDomainId, id);
+        query.eq(SysUserDomain::getDomainId, id)
+                // P3 临时授权：过期门禁卡不计入域用户清单
+                .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now()));
         List<SysUserDomain> userDomains = sysUserDomainMapper.selectList(query);
 
         if (!userDomains.isEmpty()) {

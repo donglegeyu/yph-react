@@ -27,7 +27,11 @@ public interface SysUserService extends IService<SysUser> {
      */
     String resetPassword(Long id);
 
-    void assignDomains(Long userId, Long[] domainIds);
+    /**
+     * 差量分配域门禁卡：只增删变动项，未变动有效行保留 granted_at/expire_at。
+     * expireDays 为 null 时新增行为永久授权，否则为临时授权（1-30 天，到期自动回收）。
+     */
+    void assignDomains(Long userId, Long[] domainIds, Integer expireDays);
 
     List<SysDomain> getUserDomains(Long userId);
 }

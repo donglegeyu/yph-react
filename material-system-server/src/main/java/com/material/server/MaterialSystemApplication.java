@@ -4,6 +4,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 排除 FlywayAutoConfiguration：
@@ -15,6 +16,7 @@ import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
  */
 @SpringBootApplication(exclude = { FlywayAutoConfiguration.class })
 @MapperScan("com.material.server.mapper")
+@EnableScheduling
 public class MaterialSystemApplication {
     public static void main(String[] args) {
         SpringApplication.run(MaterialSystemApplication.class, args);

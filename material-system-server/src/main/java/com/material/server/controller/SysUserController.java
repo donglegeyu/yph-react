@@ -10,6 +10,7 @@ import com.material.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -145,10 +146,20 @@ public class SysUserController {
 
     @PutMapping("/{id}/domains")
     @RequirePerm("api:user-management:update")
-    public Map<String, Object> assignDomains(@PathVariable Long id, @RequestBody Map<String, Long[]> body) {
-        sysUserService.assignDomains(id, body.get("domainIds"));
+    public Map<String, Object> assignDomains(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object raw = body.get("domainIds");
+        Long[] domainIds = raw instanceof List<?> list
+                ? list.stream().map(v -> Long.valueOf(String.valueOf(v))).toArray(Long[]::new)
+                : null;
+        Integer expireDays = null;
+        Object days = body.get("expireDays");
+        if (days != null && !String.valueOf(days).isBlank()) {
+            expireDays = Integer.valueOf(String.valueOf(days));
+        }
+        sysUserService.assignDomains(id, domainIds, expireDays);
         auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + id,
-                Map.of("action", "assignDomains", "domainIds", body.get("domainIds")));
+                Map.of("action", "assignDomains", "domainIds", Arrays.toString(domainIds),
+                        "expireDays", String.valueOf(expireDays)));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         return response;

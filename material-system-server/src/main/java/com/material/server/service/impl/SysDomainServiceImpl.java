@@ -12,6 +12,7 @@ import com.material.server.service.SysDomainService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -74,7 +75,9 @@ public class SysDomainServiceImpl extends ServiceImpl<SysDomainMapper, SysDomain
     @Override
     public List<SysDomain> getByUserId(Long userId) {
         LambdaQueryWrapper<SysUserDomain> query = new LambdaQueryWrapper<>();
-        query.eq(SysUserDomain::getUserId, userId);
+        query.eq(SysUserDomain::getUserId, userId)
+                // P3 临时授权：过期门禁卡不可用（权限诊断口径）
+                .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now()));
         List<SysUserDomain> userDomains = sysUserDomainMapper.selectList(query);
 
         if (userDomains.isEmpty()) {

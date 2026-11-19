@@ -15,6 +15,7 @@ import com.material.server.service.SysDomainService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,7 +59,9 @@ public class SysDomainController {
             item.put("menuCount", menuCount);
 
             LambdaQueryWrapper<SysUserDomain> userQuery = new LambdaQueryWrapper<>();
-            userQuery.eq(SysUserDomain::getDomainId, domain.getId());
+            userQuery.eq(SysUserDomain::getDomainId, domain.getId())
+                    // P3 临时授权：过期门禁卡不计入有效成员
+                    .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now()));
             long userCount = sysUserDomainMapper.selectCount(userQuery);
             item.put("userCount", userCount);
 
@@ -92,7 +95,9 @@ public class SysDomainController {
         long menuCount = sysDomainMenuMapper.selectCount(menuQuery);
 
         LambdaQueryWrapper<SysUserDomain> userQuery = new LambdaQueryWrapper<>();
-        userQuery.eq(SysUserDomain::getDomainId, id);
+        userQuery.eq(SysUserDomain::getDomainId, id)
+                // P3 临时授权：过期门禁卡不计入有效成员
+                .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now()));
         long userCount = sysUserDomainMapper.selectCount(userQuery);
 
         Map<String, Object> result = new HashMap<>();

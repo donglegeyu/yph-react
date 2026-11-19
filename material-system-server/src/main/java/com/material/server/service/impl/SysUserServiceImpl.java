@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -276,25 +277,56 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     @Transactional
-    public void assignDomains(Long userId, Long[] domainIds) {
+    public void assignDomains(Long userId, Long[] domainIds, Integer expireDays) {
+        // 差量更新：只增删变动项，未变动的有效行保留 granted_at/expire_at（P3 临时授权元数据，全删重建会抹掉）
         LambdaQueryWrapper<SysUserDomain> query = new LambdaQueryWrapper<>();
         query.eq(SysUserDomain::getUserId, userId);
-        sysUserDomainMapper.delete(query);
+        List<SysUserDomain> existing = sysUserDomainMapper.selectList(query);
+        Map<Long, SysUserDomain> existingByDomain = existing.stream()
+                .collect(Collectors.toMap(SysUserDomain::getDomainId, d -> d, (a, b) -> a));
+        Set<Long> targetIds = domainIds == null
+                ? Set.of()
+                : new LinkedHashSet<>(Arrays.asList(domainIds));
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expireAt = expireDays == null ? null : now.plusDays(expireDays);
 
-        if (domainIds != null && domainIds.length > 0) {
-            Arrays.stream(domainIds).forEach(domainId -> {
+        List<Long> toRemove = existing.stream()
+                .map(SysUserDomain::getDomainId)
+                .filter(id -> !targetIds.contains(id))
+                .toList();
+        if (!toRemove.isEmpty()) {
+            LambdaQueryWrapper<SysUserDomain> delQuery = new LambdaQueryWrapper<>();
+            delQuery.eq(SysUserDomain::getUserId, userId).in(SysUserDomain::getDomainId, toRemove);
+            sysUserDomainMapper.delete(delQuery);
+        }
+
+        for (Long domainId : targetIds) {
+            SysUserDomain old = existingByDomain.get(domainId);
+            if (old != null && (old.getExpireAt() == null || old.getExpireAt().isAfter(now))) {
+                continue;
+            }
+            if (old != null) {
+                // 已过期旧行复活为本次授权
+                old.setGrantedAt(now);
+                old.setExpireAt(expireAt);
+                sysUserDomainMapper.updateById(old);
+            } else {
                 SysUserDomain userDomain = new SysUserDomain();
                 userDomain.setUserId(userId);
                 userDomain.setDomainId(domainId);
+                userDomain.setGrantedAt(now);
+                userDomain.setExpireAt(expireAt);
                 sysUserDomainMapper.insert(userDomain);
-            });
+            }
         }
     }
 
     @Override
     public List<SysDomain> getUserDomains(Long userId) {
         LambdaQueryWrapper<SysUserDomain> query = new LambdaQueryWrapper<>();
-        query.eq(SysUserDomain::getUserId, userId);
+        query.eq(SysUserDomain::getUserId, userId)
+                // P3 临时授权：过期门禁卡不可用
+                .and(w -> w.isNull(SysUserDomain::getExpireAt).or().gt(SysUserDomain::getExpireAt, LocalDateTime.now()));
         List<SysUserDomain> userDomains = sysUserDomainMapper.selectList(query);
 
         if (userDomains.isEmpty()) {
