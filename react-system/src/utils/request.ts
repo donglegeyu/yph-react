@@ -25,6 +25,11 @@ request.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
+    // 当前域上下文（P2 数据权限域边界）：后端据此做数据归属域过滤
+    const domainId = localStorage.getItem('currentDomainId')
+    if (domainId) {
+      config.headers['X-Domain-Id'] = domainId
+    }
     return config
   },
   (error) => Promise.reject(error),

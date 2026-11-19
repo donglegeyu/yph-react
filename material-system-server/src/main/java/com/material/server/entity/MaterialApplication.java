@@ -43,4 +43,16 @@ public class MaterialApplication {
 
     @TableLogic
     private Integer deleted;
+
+    /** 数据归属域ID（P2 行条件注入域边界，V47） */
+    @TableField(fill = FieldFill.INSERT)
+    private Long domainId;
+
+    /** 数据归属部门ID（data_scope 行条件，V47） */
+    @TableField(fill = FieldFill.INSERT)
+    private Long deptId;
+
+    /** 创建人用户ID（仅本人行条件，V47） */
+    @TableField(fill = FieldFill.INSERT)
+    private Long createBy;
 }

@@ -72,6 +72,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             writeError(response, 401, "登录状态无效，请重新登录");
             return false;
         }
+        // 当前域上下文（P2 数据权限域边界）：前端统一携带 X-Domain-Id 请求头
+        user = user.withDomainId(parseDomainId(request.getHeader("X-Domain-Id")));
         UserContext.set(user);
 
         if (requirePerm != null) {
@@ -96,6 +98,18 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private boolean isWhitelisted(String path) {
         return WHITELIST.stream().anyMatch(pattern -> MATCHER.match(pattern, path));
+    }
+
+    /** 解析 X-Domain-Id 请求头（非法值忽略，返回 null 表示无域上下文） */
+    private Long parseDomainId(String headerValue) {
+        if (headerValue == null || headerValue.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(headerValue.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private void writeError(HttpServletResponse response, int code, String message) throws IOException {

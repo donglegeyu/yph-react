@@ -73,6 +73,7 @@ public class JwtUtils {
                 Long.valueOf(jwt.getSubject()),
                 jwt.getClaim("username").asString(),
                 deptId,
+                null, // 当前域不进 token（会话级选择），AuthInterceptor 从 X-Domain-Id 请求头读取
                 userType,
                 roles,
                 perms,
