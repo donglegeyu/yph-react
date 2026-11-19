@@ -33,8 +33,14 @@ public class TaskController {
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String applicantName) {
-        return ApiResult.ok(approvalService.todo(UserContext.require(), keyword, applicantName, current, size));
+            @RequestParam(required = false) String applicantName,
+            @RequestParam(required = false) String processName,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) String taskName,
+            @RequestParam(required = false) String createTimeFrom,
+            @RequestParam(required = false) String createTimeTo) {
+        return ApiResult.ok(approvalService.todo(UserContext.require(), keyword, applicantName, processName,
+                title, taskName, createTimeFrom, createTimeTo, current, size));
     }
 
     @GetMapping("/{taskId}")

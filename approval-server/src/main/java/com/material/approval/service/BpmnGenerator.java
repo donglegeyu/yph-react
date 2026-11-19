@@ -95,14 +95,27 @@ public final class BpmnGenerator {
             }
             switch (type) {
                 case "approve" -> {
-                    if ("role".equals(node.path("assigneeType").asText("member"))) {
-                        if (node.path("roleCode").asText("").isBlank()) {
-                            errors.add("审批节点「" + label + "」未指定角色");
+                    String assigneeType = node.path("assigneeType").asText("member");
+                    switch (assigneeType) {
+                        case "role" -> {
+                            if (node.path("roleCode").asText("").isBlank()) {
+                                errors.add("审批节点「" + label + "」未指定角色");
+                            }
                         }
-                    } else {
-                        JsonNode assigneeIds = node.get("assigneeIds");
-                        if (assigneeIds == null || !assigneeIds.isArray() || assigneeIds.isEmpty()) {
-                            errors.add("审批节点「" + label + "」未指定审批人");
+                        case "dept_leader" -> validateOrgFallback(node, label, errors);
+                        case "leader_chain" -> {
+                            JsonNode leaderLevel = node.get("leaderLevel");
+                            if (leaderLevel == null || !leaderLevel.isNumber() || leaderLevel.asInt() < 1
+                                    || leaderLevel.asInt() > 20) {
+                                errors.add("审批节点「" + label + "」主管级别必须是 1-20 的整数");
+                            }
+                            validateOrgFallback(node, label, errors);
+                        }
+                        default -> {
+                            JsonNode assigneeIds = node.get("assigneeIds");
+                            if (assigneeIds == null || !assigneeIds.isArray() || assigneeIds.isEmpty()) {
+                                errors.add("审批节点「" + label + "」未指定审批人");
+                            }
                         }
                     }
                     String mode = node.path("mode").asText("any");
@@ -273,6 +286,37 @@ public final class BpmnGenerator {
         if ("role".equals(assigneeType)) {
             xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\" flowable:candidateGroups=\""
                     + esc(node.path("roleCode").asText()) + "\"/>";
+        } else if ("dept_leader".equals(assigneeType)) {
+            // P4 组织架构审批：直属主管（部门负责人），运行时 orgResolver 按部门链解析；
+            // 单人节点无会签语义，忽略 mode 按或签编译
+            String fallback = node.path("fallback").asText("escalate");
+            String fallbackUsers = joinFallbackUsers(node);
+            xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                    + passSkipAttr(fallback, 1)
+                    + " flowable:candidateUsers=\"${orgResolver.directLeader(execution, '"
+                    + esc(fallback) + "', '" + fallbackUsers + "')}\"/>";
+        } else if ("leader_chain".equals(assigneeType)) {
+            // P4 组织架构审批：连续多级主管第 N 级；leaderLevel 由校验保证 >=1
+            int level = Math.max(1, node.path("leaderLevel").asInt(1));
+            String fallback = node.path("fallback").asText("escalate");
+            String fallbackUsers = joinFallbackUsers(node);
+            if ("all".equals(mode)) {
+                // 会签：并行多实例，collection 由 orgResolver 按部门链运行时解析
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + passSkipAttr(fallback, level)
+                        + " flowable:assignee=\"${assignee}\">\n"
+                        + "        <multiInstanceLoopCharacteristics isSequential=\"false\"\n"
+                        + "            flowable:collection=\"${orgResolver.leaderChain(execution, " + level
+                        + ", '" + esc(fallback) + "', '" + fallbackUsers + "')}\" flowable:elementVariable=\"assignee\">\n"
+                        + "          <completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition>\n"
+                        + "        </multiInstanceLoopCharacteristics>\n"
+                        + "      </userTask>";
+            } else {
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + passSkipAttr(fallback, level)
+                        + " flowable:candidateUsers=\"${orgResolver.leaderAt(execution, " + level
+                        + ", '" + esc(fallback) + "', '" + fallbackUsers + "')}\"/>";
+            }
         } else if ("all".equals(mode)) {
             // 会签：并行多实例，运行时注入 approverList_{nodeId}（List<String> 审批人ID）
             xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\" flowable:assignee=\"${assignee}\">\n"
@@ -296,6 +340,21 @@ public final class BpmnGenerator {
         ctx.shapes.add(new Shape(id, cx - NODE_W / 2, top, NODE_W, NODE_H));
     }
 
+    /** P4：组织架构节点兜底规则校验（escalate/transfer/pass；transfer 必须指定转交人） */
+    private static void validateOrgFallback(JsonNode node, String label, List<String> errors) {
+        String fallback = node.path("fallback").asText("escalate");
+        switch (fallback) {
+            case "escalate", "pass" -> { /* 无附加要求 */ }
+            case "transfer" -> {
+                JsonNode fallbackUserIds = node.get("fallbackUserIds");
+                if (fallbackUserIds == null || !fallbackUserIds.isArray() || fallbackUserIds.isEmpty()) {
+                    errors.add("审批节点「" + label + "」兜底规则为转交时必须指定转交人");
+                }
+            }
+            default -> errors.add("审批节点「" + label + "」兜底规则无效");
+        }
+    }
+
     private static void addCcTask(Ctx ctx, JsonNode node, int cx, int top) {
         String id = node.path("id").asText();
         String name = node.path("name").asText("");
@@ -303,6 +362,25 @@ public final class BpmnGenerator {
         ctx.elements.add(new ElementDef(
                 "<serviceTask id=\"" + id + "\" name=\"" + esc(name) + "\" flowable:expression=\"${true}\"/>"));
         ctx.shapes.add(new Shape(id, cx - NODE_W / 2, top, NODE_W, NODE_H));
+    }
+
+    /** P4：兜底规则 fallback=pass 时编译 skipExpression，链上负责人不足时该任务自动通过 */
+    private static String passSkipAttr(String fallback, int level) {
+        return "pass".equals(fallback)
+                ? " flowable:skipExpression=\"${orgResolver.shouldPass(execution, " + level + ")}\""
+                : "";
+    }
+
+    /** P4：兜底转交人 id 串（仅数字与逗号，表达式单引号内安全） */
+    private static String joinFallbackUsers(JsonNode node) {
+        StringBuilder users = new StringBuilder();
+        for (JsonNode uid : node.path("fallbackUserIds")) {
+            if (users.length() > 0) {
+                users.append(',');
+            }
+            users.append(uid.asText());
+        }
+        return users.toString();
     }
 
     private static ConditionResult addCondition(Ctx ctx, JsonNode node, int cx, int top) {

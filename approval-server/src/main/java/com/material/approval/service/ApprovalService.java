@@ -1,5 +1,6 @@
 package com.material.approval.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.material.approval.auth.CurrentUser;
 import com.material.approval.client.BusinessCallbackClient;
@@ -96,13 +97,45 @@ public class ApprovalService {
 
     // ---------------- 待办任务 ----------------
 
-    public PageData<TaskVO> todo(CurrentUser user, String keyword, String applicantName, long current, long size) {
+    public PageData<TaskVO> todo(CurrentUser user, String keyword, String applicantName, String processName,
+                                 String title, String taskName, String createTimeFrom, String createTimeTo,
+                                 long current, long size) {
         TaskQuery query = todoQuery(user, keyword);
-        // 申请人筛选：先查匹配的业务单流程实例，再下推到任务查询，保证 count/分页准确
-        if (StringUtils.hasText(applicantName)) {
+        if (StringUtils.hasText(taskName)) {
+            query.taskNameLike("%" + taskName.trim() + "%");
+        }
+        if (StringUtils.hasText(createTimeFrom)) {
+            query.taskCreatedAfter(parseStartOfDay(createTimeFrom));
+        }
+        if (StringUtils.hasText(createTimeTo)) {
+            query.taskCreatedBefore(parseEndOfDay(createTimeTo));
+        }
+        // 流程/标题/申请人筛选：先查匹配的业务单流程实例，再下推到任务查询，保证 count/分页准确
+        boolean matchProcess = StringUtils.hasText(processName);
+        boolean matchTitle = StringUtils.hasText(title);
+        if (matchProcess || matchTitle || StringUtils.hasText(applicantName)) {
+            StringBuilder linkWhere = new StringBuilder("1=1");
+            List<Object> linkArgs = new ArrayList<>();
+            if (matchProcess) {
+                // 流程名可能来自流程定义名称或业务单自身 key，两者都模糊匹配
+                linkWhere.append(" and (process_def_key like ? or exists (")
+                        .append("select 1 from ACT_RE_PROCDEF p where p.ID_ = (")
+                        .append("select h.PROC_DEF_ID_ from ACT_HI_PROCINST h where h.PROC_INST_ID_ = appr_business_link.process_instance_id)")
+                        .append(" and p.NAME_ like ?))");
+                linkArgs.add("%" + processName.trim() + "%");
+                linkArgs.add("%" + processName.trim() + "%");
+            }
+            if (matchTitle) {
+                linkWhere.append(" and title like ?");
+                linkArgs.add("%" + title.trim() + "%");
+            }
+            if (StringUtils.hasText(applicantName)) {
+                linkWhere.append(" and applicant_name like ?");
+                linkArgs.add("%" + applicantName.trim() + "%");
+            }
             List<String> matched = jdbcTemplate.queryForList(
-                    "select process_instance_id from appr_business_link where applicant_name like ?",
-                    String.class, "%" + applicantName.trim() + "%");
+                    "select process_instance_id from appr_business_link where " + linkWhere,
+                    String.class, linkArgs.toArray());
             if (matched.isEmpty()) {
                 return new PageData<>(new ArrayList<>(), 0, current, size);
             }
@@ -234,13 +267,51 @@ public class ApprovalService {
 
     // ---------------- 我发起的 ----------------
 
-    public PageData<InstanceVO> mine(CurrentUser user, String status, long current, long size) {
+    public PageData<InstanceVO> mine(CurrentUser user, String status, String processName, String title,
+                                     String businessNo, String startTimeFrom, String startTimeTo,
+                                     String endTimeFromParam, String endTimeToParam, long current, long size) {
         StringBuilder where = new StringBuilder(" where applicant_id = ?");
         List<Object> args = new ArrayList<>();
         args.add(user.userId());
         if (StringUtils.hasText(status) && !"all".equalsIgnoreCase(status)) {
             where.append(" and status = ?");
             args.add(status);
+        }
+        if (StringUtils.hasText(title)) {
+            where.append(" and title like ?");
+            args.add("%" + title.trim() + "%");
+        }
+        if (StringUtils.hasText(businessNo)) {
+            where.append(" and business_no like ?");
+            args.add("%" + businessNo.trim() + "%");
+        }
+        if (StringUtils.hasText(startTimeFrom)) {
+            where.append(" and create_time >= ?");
+            args.add(startTimeFrom.trim() + " 00:00:00");
+        }
+        if (StringUtils.hasText(startTimeTo)) {
+            where.append(" and create_time <= ?");
+            args.add(startTimeTo.trim() + " 23:59:59");
+        }
+        if (StringUtils.hasText(processName)) {
+            // 流程名匹配：业务单自身 process_def_key 或流程定义名称（关联 Flowable 历史表）
+            where.append(" and (process_def_key like ? or exists (")
+                    .append("select 1 from ACT_RE_PROCDEF p where p.ID_ = (")
+                    .append("select h.PROC_DEF_ID_ from ACT_HI_PROCINST h where h.PROC_INST_ID_ = appr_business_link.process_instance_id)")
+                    .append(" and p.NAME_ like ?))");
+            args.add("%" + processName.trim() + "%");
+            args.add("%" + processName.trim() + "%");
+        }
+        if (StringUtils.hasText(endTimeFromParam)) {
+            // 结束时间存于 Flowable 历史表 ACT_HI_PROCINST.END_TIME_，子查询下推到 SQL 保证 count/分页准确
+            where.append(" and exists (select 1 from ACT_HI_PROCINST h2 where h2.PROC_INST_ID_ = appr_business_link.process_instance_id")
+                    .append(" and h2.END_TIME_ >= ?)");
+            args.add(endTimeFromParam.trim() + " 00:00:00");
+        }
+        if (StringUtils.hasText(endTimeToParam)) {
+            where.append(" and exists (select 1 from ACT_HI_PROCINST h3 where h3.PROC_INST_ID_ = appr_business_link.process_instance_id")
+                    .append(" and h3.END_TIME_ <= ?)");
+            args.add(endTimeToParam.trim() + " 23:59:59");
         }
 
         Long total = jdbcTemplate.queryForObject(
@@ -416,7 +487,7 @@ public class ApprovalService {
         form.put("amount", request.amount());
         return doStart(PROCESS_KEY, "material_application", 0L, null,
                 request.title(), form, user.userId(), user.username(), user.deptId(),
-                request.ccUserIds(), request.ccUserNames());
+                request.ccUserIds(), request.ccUserNames(), null);
     }
 
     /**
@@ -480,7 +551,7 @@ public class ApprovalService {
         Map<String, String> result = doStart(processKey, businessType, request.businessId(), request.businessNo(),
                 request.title(), request.formData() == null ? Map.of() : request.formData(),
                 request.applicantId(), request.applicantName(), request.deptId(),
-                request.ccUserIds(), request.ccUserNames());
+                request.ccUserIds(), request.ccUserNames(), request.applicantDeptChain());
         result.put("result", "started");
         return result;
     }
@@ -506,7 +577,7 @@ public class ApprovalService {
     private Map<String, String> doStart(String processKey, String businessType, Long businessId, String businessNo,
                                         String title, Map<String, Object> form, Long applicantId,
                                         String applicantName, Long deptId, List<Long> ccUserIds,
-                                        List<String> ccUserNames) {
+                                        List<String> ccUserNames, List<Map<String, Object>> deptChain) {
         ProcessDefinition definition = repositoryService.createProcessDefinitionQuery()
                 .processDefinitionKey(processKey).latestVersion().singleResult();
         if (definition == null) {
@@ -534,11 +605,33 @@ public class ApprovalService {
         variables.put("applicantDeptId", deptId);
         variables.put("title", title);
         variables.put("amount", BigDecimal.ZERO);
+        // P4 组织架构审批：发起时一次性注入部门链快照（发起后组织调整不影响在途流程，与钉钉一致）；
+        // 含 dept_leader/leader_chain 节点的流程若链缺失，由 orgResolver 按节点兜底规则处理
+        if (deptChain != null && !deptChain.isEmpty()) {
+            variables.put("applicantDeptChain", deptChain);
+        }
+        // P4 会签缺陷修复：mode=all 的 member 节点编译为 collection=${approverList_<nodeId>}，
+        // 但此前无人注入该变量导致会签节点运行时失败；现按设计稿在发起时补齐
+        injectApproverLists(processKey, variables);
+        // P4 pass 兜底修复：Flowable 的 skipExpression 需实例变量 _FLOWABLE_SKIP_EXPRESSION_ENABLED=true
+        // 才会被求值（引擎安全开关，默认关闭）；无 skipExpression 的节点不受影响，统一注入无副作用
+        variables.put("_FLOWABLE_SKIP_EXPRESSION_ENABLED", Boolean.TRUE);
 
         ProcessInstance instance;
         Authentication.setAuthenticatedUserId(String.valueOf(applicantId));
         try {
             instance = runtimeService.startProcessInstanceByKey(processKey, businessNo, variables);
+        } catch (FlowableException e) {
+            // 组织架构解析（OrgResolver）在 BPMN 表达式求值期抛出的 BizException 会被 Flowable
+            // 包装成 FlowableException（英文长串）；解包还原业务异常，让发起方收到 400 + 可读文案
+            Throwable cause = e.getCause();
+            while (cause != null && !(cause instanceof BizException)) {
+                cause = cause.getCause();
+            }
+            if (cause instanceof BizException biz) {
+                throw biz;
+            }
+            throw e;
         } finally {
             Authentication.setAuthenticatedUserId(null);
         }
@@ -573,11 +666,78 @@ public class ApprovalService {
             }
         }
 
+        // P4 pass 兜底：skipExpression 自动跳过可能让流程在启动线程内直接走到结束，
+        // 此时没有任何 approve 调用、终态回调不会触发。不能在启动线程内同步回调业务服务——
+        // 业务服务的 submit 事务尚未提交（startInstance 调用还没返回），回调会被其幂等逻辑吞掉；
+        // 故此处仅落 link 终态并返回 autoFinished 标志，由业务服务拿到响应后自行同事务处理终态
+        boolean instanceEnded = runtimeService.createProcessInstanceQuery()
+                .processInstanceId(instance.getId()).count() == 0;
         Map<String, String> result = new HashMap<>();
         result.put("instanceId", instance.getId());
         result.put("businessNo", businessNo);
         result.put("processKey", processKey);
+        if (instanceEnded) {
+            jdbcTemplate.update(
+                    "update appr_business_link set status = 'approved' where process_instance_id = ? and status = 'running'",
+                    instance.getId());
+            result.put("autoFinished", "true");
+        }
         return result;
+    }
+
+    /**
+     * P4 会签缺陷修复：按设计稿为 member+mode=all 节点注入 approverList_&lt;nodeId&gt; 变量。
+     * 设计稿不存在/解析失败时静默跳过（不阻断发起，错误在会签实例创建时才会暴露——与旧行为一致）。
+     */
+    private void injectApproverLists(String processKey, Map<String, Object> variables) {
+        String designJson;
+        try {
+            designJson = jdbcTemplate.queryForObject(
+                    "select design_json from appr_process_design where process_key = ?", String.class, processKey);
+        } catch (Exception e) {
+            return;
+        }
+        if (!StringUtils.hasText(designJson)) {
+            return;
+        }
+        try {
+            JsonNode doc = objectMapper.readTree(designJson);
+            collectApproverLists(doc.path("nodes"), variables);
+        } catch (Exception e) {
+            log.warn("会签变量注入：designJson 解析失败 processKey={}", processKey);
+        }
+    }
+
+    private void collectApproverLists(JsonNode nodes, Map<String, Object> variables) {
+        if (!nodes.isArray()) {
+            return;
+        }
+        for (JsonNode node : nodes) {
+            if ("condition".equals(node.path("type").asText())) {
+                for (JsonNode branch : node.path("branches")) {
+                    collectApproverLists(branch.path("nodes"), variables);
+                }
+                continue;
+            }
+            if (!"approve".equals(node.path("type").asText())) {
+                continue;
+            }
+            if (!"member".equals(node.path("assigneeType").asText("member"))
+                    || !"all".equals(node.path("mode").asText("any"))) {
+                continue;
+            }
+            String nodeId = node.path("id").asText();
+            if (!StringUtils.hasText(nodeId)) {
+                continue;
+            }
+            List<String> users = new ArrayList<>();
+            for (JsonNode uid : node.path("assigneeIds")) {
+                users.add(uid.asText());
+            }
+            if (!users.isEmpty()) {
+                variables.put("approverList_" + nodeId, users);
+            }
+        }
     }
 
     // ---------------- 流程定义 ----------------
@@ -629,6 +789,18 @@ public class ApprovalService {
             return null;
         }
         return java.time.LocalDate.parse(value.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+    }
+
+    /** 日期字符串（yyyy-MM-dd）转当天 00:00:00（本地时区），Flowable 时间过滤用 */
+    private java.util.Date parseStartOfDay(String value) {
+        java.time.LocalDate date = parseDate(value);
+        return date == null ? null : java.util.Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant());
+    }
+
+    /** 日期字符串（yyyy-MM-dd）转当天 23:59:59（本地时区），Flowable 时间过滤用 */
+    private java.util.Date parseEndOfDay(String value) {
+        java.time.LocalDate date = parseDate(value);
+        return date == null ? null : java.util.Date.from(date.atTime(23, 59, 59).atZone(ZoneId.systemDefault()).toInstant());
     }
 
     public String processDefinitionXml(String definitionId) {

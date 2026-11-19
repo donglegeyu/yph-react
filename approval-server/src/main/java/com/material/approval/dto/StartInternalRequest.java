@@ -4,7 +4,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 业务服务内部发起审批请求（/internal/instances，密钥头校验，不走 JWT）
+ * 业务服务内部发起审批请求（/internal/instances，密钥头校验，不走 JWT）。
+ * applicantDeptChain：P4 组织架构审批，发起人部门链（本人部门→根），
+ * 元素含 deptId/deptName/level/leaderUserId；由主服务（同库可查 sys_dept）组装，可为 null。
  */
 public record StartInternalRequest(
         String businessType,
@@ -16,5 +18,6 @@ public record StartInternalRequest(
         String applicantName,
         Long deptId,
         List<Long> ccUserIds,
-        List<String> ccUserNames) {
+        List<String> ccUserNames,
+        List<Map<String, Object>> applicantDeptChain) {
 }

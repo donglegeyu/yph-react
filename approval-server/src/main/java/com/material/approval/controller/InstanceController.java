@@ -35,8 +35,16 @@ public class InstanceController {
     public ApiResult<PageData<InstanceVO>> mine(
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
-            @RequestParam(required = false) String status) {
-        return ApiResult.ok(approvalService.mine(UserContext.require(), status, current, size));
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String processName,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) String businessNo,
+            @RequestParam(required = false) String startTimeFrom,
+            @RequestParam(required = false) String startTimeTo,
+            @RequestParam(required = false) String endTimeFrom,
+            @RequestParam(required = false) String endTimeTo) {
+        return ApiResult.ok(approvalService.mine(UserContext.require(), status, processName, title, businessNo,
+                startTimeFrom, startTimeTo, endTimeFrom, endTimeTo, current, size));
     }
 
     @GetMapping("/done")
