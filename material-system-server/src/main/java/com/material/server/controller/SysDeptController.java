@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.entity.SysDept;
 import com.material.server.service.SysDeptService;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class SysDeptController {
     }
 
     @PostMapping
+    @RequirePerm("api:department-management:create")
     public Map<String, Object> create(@RequestBody SysDept dept) {
         SysDept created = sysDeptService.create(dept);
         Map<String, Object> response = new HashMap<>();
@@ -37,6 +39,7 @@ public class SysDeptController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:department-management:update")
     public Map<String, Object> update(@PathVariable Long id, @RequestBody SysDept dept) {
         sysDeptService.update(id, dept);
         Map<String, Object> response = new HashMap<>();
@@ -45,6 +48,7 @@ public class SysDeptController {
     }
 
     @PutMapping("/{id}/status")
+    @RequirePerm("api:department-management:update")
     public Map<String, Object> updateStatus(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
         sysDeptService.updateStatus(id, body.get("status"));
         Map<String, Object> response = new HashMap<>();
@@ -53,6 +57,7 @@ public class SysDeptController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:department-management:delete")
     public Map<String, Object> delete(@PathVariable Long id) {
         Map<String, Object> response = new HashMap<>();
         try {

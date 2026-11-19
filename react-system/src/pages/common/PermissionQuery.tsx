@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Select, Card, Descriptions, Tag, Space, Tree, Empty, Spin } from 'antd'
+import { Select, Card, Descriptions, Tag, Space, Tree, Empty, Spin, Tabs, Alert, Row, Col } from 'antd'
 import type { TreeDataNode } from 'antd'
-import { CompanyTag } from '@donglegeyu/company-ui'
+import { CompanyButton, CompanyTag } from '@donglegeyu/company-ui'
 import { API_ENDPOINTS } from '@/constants/api'
 import { useMenuTitle } from '@/hooks'
 
@@ -42,7 +42,7 @@ interface DomainItem {
 }
 
 interface PermissionData {
-  user: UserOption & { deptName?: string; status?: number }
+  user: UserOption & { deptName?: string; status?: number; userType?: string }
   domains: DomainItem[]
   rbac: {
     userId?: number
@@ -75,53 +75,259 @@ function buildTreeData(menus: MenuNode[]): TreeDataNode[] {
   }))
 }
 
-export default function PermissionQuery() {
-  const menuTitle = useMenuTitle()
-  const [userList, setUserList] = useState<UserOption[]>([])
-  const [selectedUserId, setSelectedUserId] = useState<number | undefined>()
-  const [loading, setLoading] = useState(false)
-  const [permissionData, setPermissionData] = useState<PermissionData | null>(null)
+// ==================== 差异诊断（V2.1 §4.6「为什么看不到」） ====================
 
-  const fetchUserList = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_ENDPOINTS.SYS_USERS}?size=1000`)
-      const json = await res.json()
-      if (json.code === 200) {
-        setUserList(json.data || [])
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [])
+interface DiagnoseMenuItem {
+  menuId: number
+  key?: string
+  name?: string
+  path?: string
+  sort?: number | null
+}
 
-  const fetchPermissions = useCallback(async (userId: number) => {
-    setLoading(true)
-    try {
-      const res = await fetch(`${API_ENDPOINTS.SYS_USERS}/${userId}/permissions`)
-      const json = await res.json()
-      if (json.code === 200) {
-        setPermissionData(json.data)
-      } else {
-        setPermissionData(null)
-      }
-    } catch {
-      setPermissionData(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+interface DiagnoseVO {
+  user: { id: number; username: string; nickname?: string; userType?: string }
+  domain: { id: number; name?: string }
+  gateCard: { held: boolean; message?: string }
+  platform: boolean
+  domainMenus: DiagnoseMenuItem[]
+  roleQuotas: { roleId: number; roleName?: string; menus: DiagnoseMenuItem[] }[]
+  visibleMenus: DiagnoseMenuItem[]
+  diff: {
+    onShelfNoQuota: DiagnoseMenuItem[]
+    hasQuotaNoShelf: DiagnoseMenuItem[]
+    message?: string
+  }
+}
 
-  const handleUserChange = useCallback((userId: number) => {
-    setSelectedUserId(userId)
-    fetchPermissions(userId)
-  }, [fetchPermissions])
+function MenuTags({ items, color }: { items: DiagnoseMenuItem[]; color: string }) {
+  if (items.length === 0) {
+    return <span style={{ color: 'rgba(0,0,0,0.45)' }}>无</span>
+  }
+  return (
+    <Space size={[4, 4]} wrap>
+      {items.map((m) => (
+        <Tag key={m.menuId} color={color}>{m.name}</Tag>
+      ))}
+    </Space>
+  )
+}
+
+function DiagnosePanel({ userList }: { userList: UserOption[] }) {
+  const [diagUserId, setDiagUserId] = useState<number | undefined>()
+  const [domains, setDomains] = useState<DomainItem[]>([])
+  const [diagDomainId, setDiagDomainId] = useState<number | undefined>()
+  const [diagLoading, setDiagLoading] = useState(false)
+  const [diagData, setDiagData] = useState<DiagnoseVO | null>(null)
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchUserList()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const fetchDomains = async () => {
+      try {
+        const res = await fetch(`${API_ENDPOINTS.DOMAINS}?size=500`)
+        const json = await res.json()
+        if (json.code === 200) {
+          setDomains(json.data?.records || json.data || [])
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    fetchDomains()
   }, [])
 
+  const runDiagnose = useCallback(async () => {
+    if (!diagUserId || !diagDomainId) return
+    setDiagLoading(true)
+    try {
+      const res = await fetch(
+        `${API_ENDPOINTS.PERMISSION_DIAGNOSE}?userId=${diagUserId}&domainId=${diagDomainId}`
+      )
+      const json = await res.json()
+      if (json.code === 200) {
+        setDiagData(json.data)
+      } else {
+        setDiagData(null)
+      }
+    } catch {
+      setDiagData(null)
+    } finally {
+      setDiagLoading(false)
+    }
+  }, [diagUserId, diagDomainId])
+
+  const diff = diagData?.diff
+  const hasDiff =
+    diff && (diff.onShelfNoQuota.length > 0 || diff.hasQuotaNoShelf.length > 0)
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card size="small">
+        <Space wrap>
+          <span>选择用户：</span>
+          <Select
+            showSearch
+            style={{ width: 280 }}
+            placeholder="请选择用户"
+            value={diagUserId}
+            onChange={setDiagUserId}
+            optionFilterProp="label"
+            options={userList.map((u) => ({
+              label: `${u.username}${u.realName ? `（${u.realName}）` : ''}`,
+              value: u.id,
+            }))}
+          />
+          <span>选择域：</span>
+          <Select
+            showSearch
+            style={{ width: 240 }}
+            placeholder="请选择域"
+            value={diagDomainId}
+            onChange={setDiagDomainId}
+            optionFilterProp="label"
+            options={domains.map((d) => ({ label: d.domainName, value: d.id }))}
+          />
+          <CompanyButton
+            type="primary"
+            onClick={runDiagnose}
+            disabled={!diagUserId || !diagDomainId || diagLoading}
+            loading={diagLoading}
+          >
+            开始诊断
+          </CompanyButton>
+        </Space>
+      </Card>
+
+      {!diagData && !diagLoading && (
+        <Card>
+          <Empty description="选择用户和域，诊断「配了为什么看不到」" />
+        </Card>
+      )}
+
+      {diagLoading && (
+        <div style={{ textAlign: 'center', padding: 60 }}>
+          <Spin tip="诊断中..." />
+        </div>
+      )}
+
+      {diagData && !diagLoading && (
+        <>
+          {/* 结论 */}
+          <Alert
+            type={
+              !diagData.gateCard.held ? 'error'
+                : diagData.platform ? 'info'
+                  : hasDiff ? 'warning'
+                    : 'success'
+            }
+            showIcon
+            message={
+              !diagData.gateCard.held ? '无门禁卡，进不了这个域'
+                : diagData.platform ? '平台超管：短路角色额度，域摆什么看什么'
+                  : hasDiff ? '发现配置差异，部分菜单不可见'
+                    : `双向配置一致，实际可见 ${diagData.visibleMenus.length} 个菜单`
+            }
+            description={diff?.message}
+          />
+
+          {/* 决策链路 */}
+          <Card title="决策链路" size="small">
+            <Descriptions column={3} size="small">
+              <Descriptions.Item label="用户">
+                {diagData.user.username}
+                {diagData.user.userType === 'PLATFORM' && (
+                  <Tag color="red" style={{ marginLeft: 8 }}>PLATFORM</Tag>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="域">{diagData.domain.name}</Descriptions.Item>
+              <Descriptions.Item label="门禁卡">
+                <Tag color={diagData.gateCard.held ? 'green' : 'red'}>
+                  {diagData.gateCard.held ? '已持有' : '未持有'}
+                </Tag>
+                {!diagData.gateCard.held && (
+                  <span style={{ color: 'rgba(0,0,0,0.45)', marginLeft: 8 }}>
+                    先在用户管理页分配该域
+                  </span>
+                )}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 三栏：货架 / 额度 / 交集 */}
+          <Row gutter={16}>
+            <Col span={8}>
+              <Card title={`域陈列·货架（${diagData.domainMenus.length}）`} size="small">
+                <MenuTags items={diagData.domainMenus} color="blue" />
+              </Card>
+            </Col>
+            <Col span={8}>
+              <Card title={`角色额度·工牌（按角色聚合）`} size="small">
+                {diagData.roleQuotas.length === 0 ? (
+                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+                    无角色：先在用户管理页分配角色
+                  </span>
+                ) : (
+                  diagData.roleQuotas.map((q) => (
+                    <div key={q.roleId} style={{ marginBottom: 8 }}>
+                      <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginBottom: 4 }}>
+                        {q.roleName}（{q.menus.length} 个菜单）
+                      </div>
+                      <MenuTags items={q.menus} color="cyan" />
+                    </div>
+                  ))
+                )}
+              </Card>
+            </Col>
+            <Col span={8}>
+              <Card title={`实际可见·交集（${diagData.visibleMenus.length}）`} size="small">
+                <MenuTags items={diagData.visibleMenus} color="green" />
+              </Card>
+            </Col>
+          </Row>
+
+          {/* 双向差异 */}
+          <Card title="双向差异明细" size="small">
+            <Row gutter={16}>
+              <Col span={12}>
+                <div style={{ marginBottom: 8 }}>
+                  <Tag color="red">有货没额度</Tag>
+                  <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+                    域摆了、角色没批 → 去角色管理页勾选菜单
+                  </span>
+                </div>
+                <MenuTags items={diff?.onShelfNoQuota || []} color="red" />
+              </Col>
+              <Col span={12}>
+                <div style={{ marginBottom: 8 }}>
+                  <Tag color="orange">有额度没货架</Tag>
+                  <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+                    角色批了、域没摆 → 去域管理页挂载菜单
+                  </span>
+                </div>
+                <MenuTags items={diff?.hasQuotaNoShelf || []} color="orange" />
+              </Col>
+            </Row>
+          </Card>
+        </>
+      )}
+    </Space>
+  )
+}
+
+function DetailPanel({
+  menuTitle,
+  userList,
+  selectedUserId,
+  loading,
+  permissionData,
+  onUserChange,
+}: {
+  menuTitle?: string
+  userList: UserOption[]
+  selectedUserId: number | undefined
+  loading: boolean
+  permissionData: PermissionData | null
+  onUserChange: (userId: number) => void
+}) {
   const rbac = permissionData?.rbac
   const dataScope = rbac?.dataScope
   const dataScopeColorMap: Record<number, string> = {
@@ -129,7 +335,7 @@ export default function PermissionQuery() {
   }
 
   return (
-    <div style={{ padding: 16 }}>
+    <>
       <Card title={menuTitle || '权限查询'} style={{ marginBottom: 16 }}>
         <Space>
           <span>选择用户：</span>
@@ -138,7 +344,7 @@ export default function PermissionQuery() {
             style={{ width: 320 }}
             placeholder="请选择要查询的用户"
             value={selectedUserId}
-            onChange={handleUserChange}
+            onChange={onUserChange}
             optionFilterProp="label"
             options={userList.map((u) => ({
               label: `${u.username}${u.realName ? `（${u.realName}）` : ''}`,
@@ -170,6 +376,13 @@ export default function PermissionQuery() {
               </Descriptions.Item>
               <Descriptions.Item label="姓名">
                 {permissionData.user.realName || permissionData.user.nickname || '--'}
+              </Descriptions.Item>
+              <Descriptions.Item label="用户类型">
+                {permissionData.user.userType === 'PLATFORM' ? (
+                  <Tag color="red">PLATFORM（平台超管）</Tag>
+                ) : (
+                  <Tag>NORMAL（普通用户）</Tag>
+                )}
               </Descriptions.Item>
               <Descriptions.Item label="所属公司">
                 {permissionData.rbac?.companyName || '--'}
@@ -263,6 +476,96 @@ export default function PermissionQuery() {
           </Card>
         </Space>
       )}
+    </>
+  )
+}
+
+// ==================== 主组件：Tabs（权限详情 + 差异诊断） ====================
+
+export default function PermissionQuery() {
+  const menuTitle = useMenuTitle()
+  const [userList, setUserList] = useState<UserOption[]>([])
+  const [selectedUserId, setSelectedUserId] = useState<number | undefined>()
+  const [loading, setLoading] = useState(false)
+  const [permissionData, setPermissionData] = useState<PermissionData | null>(null)
+
+  const fetchUserList = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_ENDPOINTS.SYS_USERS}?size=1000`)
+      const json = await res.json()
+      if (json.code === 200) {
+        const records = json.data?.records || json.data || []
+        setUserList(records)
+        if (records.length > 0) {
+          setSelectedUserId(records[0].id)
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const fetchPermissions = useCallback(async (userId: number) => {
+    setLoading(true)
+    try {
+      const res = await fetch(`${API_ENDPOINTS.SYS_USERS}/${userId}/permissions`)
+      const json = await res.json()
+      if (json.code === 200) {
+        setPermissionData(json.data)
+      } else {
+        setPermissionData(null)
+      }
+    } catch {
+      setPermissionData(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const handleUserChange = useCallback(
+    (userId: number) => {
+      setSelectedUserId(userId)
+      fetchPermissions(userId)
+    },
+    [fetchPermissions]
+  )
+
+  useEffect(() => {
+    fetchUserList()
+  }, [fetchUserList])
+
+  useEffect(() => {
+    if (selectedUserId) {
+      fetchPermissions(selectedUserId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedUserId])
+
+  const tabItems = [
+    {
+      key: 'detail',
+      label: '权限详情',
+      children: (
+        <DetailPanel
+          menuTitle={menuTitle ?? undefined}
+          userList={userList}
+          selectedUserId={selectedUserId}
+          loading={loading}
+          permissionData={permissionData}
+          onUserChange={handleUserChange}
+        />
+      ),
+    },
+    {
+      key: 'diagnose',
+      label: '差异诊断（为什么看不到）',
+      children: <DiagnosePanel userList={userList} />,
+    },
+  ]
+
+  return (
+    <div style={{ padding: 16 }}>
+      <Tabs defaultActiveKey="detail" items={tabItems} />
     </div>
   )
 }

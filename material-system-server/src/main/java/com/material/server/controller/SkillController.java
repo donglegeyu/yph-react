@@ -3,6 +3,7 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.entity.Skill;
 import com.material.server.service.CertificateImageService;
@@ -79,6 +80,7 @@ public class SkillController {
     }
 
     @PostMapping
+    @RequirePerm("api:craftsman-skill:create")
     public Result<Long> create(@RequestBody Skill skill) {
         LambdaQueryWrapper<Skill> check = new LambdaQueryWrapper<Skill>()
                 .eq(Skill::getSkillName, skill.getSkillName())
@@ -94,6 +96,7 @@ public class SkillController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:craftsman-skill:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody Skill skill) {
         skill.setId(id);
         LambdaQueryWrapper<Skill> check = new LambdaQueryWrapper<Skill>()
@@ -129,6 +132,7 @@ public class SkillController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:craftsman-skill:delete")
     public Result<Void> delete(@PathVariable Long id) {
         skillService.removeById(id);
         return Result.success();

@@ -68,7 +68,9 @@ echo ""
 echo "[5/5] 验证服务..."
 
 for i in $(seq 1 15); do
-    if curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/api/nav-menus 2>/dev/null | grep -q 200; then
+    # 用白名单端点 /v3/api-docs 做健康检查（/api/nav-menus 已收紧为需要登录，无 token 返回 401）
+    # --noproxy '*'：绕过代理环境变量，确保直连本机端口
+    if curl -s --noproxy '*' -o /dev/null -w "%{http_code}" http://localhost:8081/v3/api-docs 2>/dev/null | grep -q 200; then
         echo "✅ 后端服务正常 (尝试 $i 次)"
         break
     fi

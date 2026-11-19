@@ -3,6 +3,7 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.entity.ConstructionApplication;
 import com.material.server.service.ConstructionApplicationService;
@@ -56,12 +57,14 @@ public class ConstructionApplicationController {
     }
 
     @PostMapping
+    @RequirePerm("api:construction-apply:create")
     public Result<Long> create(@RequestBody ConstructionApplication application) {
         constructionApplicationService.save(application);
         return Result.success(application.getId());
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:construction-apply:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody ConstructionApplication application) {
         application.setId(id);
         constructionApplicationService.updateById(application);
@@ -69,6 +72,7 @@ public class ConstructionApplicationController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:construction-apply:delete")
     public Result<Void> delete(@PathVariable Long id) {
         constructionApplicationService.removeById(id);
         return Result.success();

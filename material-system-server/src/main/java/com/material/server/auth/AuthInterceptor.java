@@ -2,6 +2,7 @@ package com.material.server.auth;
 
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.material.server.annotation.RequirePerm;
+import com.material.server.service.PermissionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -16,9 +17,10 @@ import java.util.List;
 /**
  * 登录态与权限码拦截器。
  *
- * P0 兼容模式：未携带 token 的旧接口请求暂不强制 401（前端仍有大量原生 fetch 未带
- * Authorization），但带 token 的请求必须验签通过；所有标注 @RequirePerm 的接口
- * 无论是否带 token 都必须登录且具备权限码。待前端原生 fetch 统一改造后再收紧为全量强制登录。
+ * V2.1 收紧模式（§10）：白名单外全量强制登录（无 token 401）；标注 @RequirePerm 的接口
+ * 额外做权限码实时校验（PermissionService，60s 缓存），不再依赖 token 内冻结的 perms。
+ * GET /api/nav-menus 已移出白名单（需登录，防菜单枚举）。
+ * 前提：前端已全局包装 fetch，/api 同源请求自动携带 Authorization（main.tsx）。
  */
 @Component
 @RequiredArgsConstructor
@@ -35,6 +37,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     );
 
     private final JwtUtils jwtUtils;
+    private final PermissionService permissionService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
@@ -47,7 +50,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         String path = request.getRequestURI();
-        if (isWhitelisted(request, path)) {
+        if (isWhitelisted(path)) {
             return true;
         }
 
@@ -58,12 +61,8 @@ public class AuthInterceptor implements HandlerInterceptor {
 
         String authorization = request.getHeader("Authorization");
         if (authorization == null || !authorization.startsWith("Bearer ")) {
-            if (requirePerm != null) {
-                writeError(response, 401, "未登录或登录已过期");
-                return false;
-            }
-            // 兼容模式：旧接口未强制要求登录
-            return true;
+            writeError(response, 401, "未登录或登录已过期");
+            return false;
         }
 
         UserContext.JwtUser user;
@@ -75,9 +74,16 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         UserContext.set(user);
 
-        if (requirePerm != null && !user.hasPerm(requirePerm.value())) {
-            writeError(response, 403, "无权限执行该操作");
-            return false;
+        if (requirePerm != null) {
+            String code = requirePerm.value();
+            // 权限码实时校验（PLATFORM 直通；60s 缓存）
+            boolean pass = permissionService.hasPerm(user.userId(), code)
+                    // 兜底：旧 token 内已冻结的 perms 仍可用（兼容 8h 内未重新登录的会话）
+                    || user.hasPerm(code);
+            if (!pass) {
+                writeError(response, 403, "无权限执行该操作");
+                return false;
+            }
         }
         return true;
     }
@@ -88,10 +94,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         UserContext.clear();
     }
 
-    private boolean isWhitelisted(HttpServletRequest request, String path) {
-        if ("GET".equalsIgnoreCase(request.getMethod()) && "/api/nav-menus".equals(path)) {
-            return true;
-        }
+    private boolean isWhitelisted(String path) {
         return WHITELIST.stream().anyMatch(pattern -> MATCHER.match(pattern, path));
     }
 

@@ -18,6 +18,8 @@ interface NavigateResult {
 
 interface AppState {
   businessMenus: BusinessMenu[]
+  /** 全量菜单树（无域/角色过滤，登录后加载；路由守卫用：区分「不在用户菜单树」与「不在系统」） */
+  allMenus: NavMenu[]
   customNavMenus: CustomNavMenu[]
   firstMenus: MenuItem[]
   systemBottomMenus: MenuItem[]
@@ -117,6 +119,7 @@ const savedSecondSidebarFixed = localStorage.getItem('app:secondSidebarFixed')
 
 export const useAppStore = create<AppState>((set, get) => ({
   businessMenus: [],
+  allMenus: [],
   customNavMenus: [],
   firstMenus: [],
   systemBottomMenus: [],
@@ -323,6 +326,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   fetchMenus: async (options) => {
     try {
+      // 顺带刷新当前用户权限点（V2.1 §10：路由守卫/按钮显隐派生数据源），失败静默不影响菜单加载
+      fetch(API_ENDPOINTS.ME_PERMISSIONS)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          const perms = json?.data
+          if (Array.isArray(perms) && perms.length > 0) {
+            get().setPermissions(perms as string[])
+          }
+        })
+        .catch(() => {})
+
       const currentDomainId = localStorage.getItem('currentDomainId')
       const isDefaultDomain = currentDomainId === '1'
 
@@ -348,6 +362,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       let domainMenus: NavMenu[] = []
       let systemMenus: NavMenu[] = []
+      let allMenus: NavMenu[] = []
 
       if (currentDomainId && !isDefaultDomain) {
         const [domainRes, systemRes] = await Promise.all([
@@ -360,15 +375,23 @@ export const useAppStore = create<AppState>((set, get) => ({
           domainMenus = domainJson.data as NavMenu[]
         }
         if (systemJson.code === 200 && systemJson.data) {
-          systemMenus = (systemJson.data as NavMenu[]).filter(
+          allMenus = systemJson.data as NavMenu[]
+          systemMenus = allMenus.filter(
             (m: NavMenu) => m.menuType?.startsWith('系统菜单')
           )
         }
       } else {
-        const res = await fetch(`${API_ENDPOINTS.NAV_MENUS}${currentUserId ? `?userId=${currentUserId}` : ''}`)
+        const [res, allRes] = await Promise.all([
+          fetch(`${API_ENDPOINTS.NAV_MENUS}${currentUserId ? `?userId=${currentUserId}` : ''}`),
+          fetch(API_ENDPOINTS.NAV_MENUS), // 无参数 = 全量树（路由守卫用，不受域/角色过滤）
+        ])
         const json = await res.json()
+        const allJson = await allRes.json()
         if (json.code === 200 && json.data) {
           domainMenus = json.data as NavMenu[]
+        }
+        if (allJson.code === 200 && allJson.data) {
+          allMenus = allJson.data as NavMenu[]
         }
       }
 
@@ -420,7 +443,18 @@ export const useAppStore = create<AppState>((set, get) => ({
           label: m.label,
           icon: m.icon || 'id-card-v-klbe0a04',
           hasChildren: !!(m.children && m.children.filter((c) => c.menuCategory !== 'F').length > 0),
-          children: (m.children || []).filter((c) => c.menuCategory !== 'F'),
+          children: (m.children || [])
+            .filter((c) => c.menuCategory !== 'F')
+            .map((c: NavMenu) => ({
+              ...c,
+              // 与 secondMenusMap 同款 key 回退：CompanySidebar 按 key 匹配展开态/选中态，
+              // 无 key 分组若保留空串，展开写入（secondMenusMap 回退 key）与渲染匹配（此处
+              // 原始 key）身份不一致，分组将永远无法展开
+              key: c.key || `_group_${c.label}`,
+              children: (c.children || [])
+                .filter((gc: NavMenu) => gc.menuCategory !== 'F')
+                .map((gc: NavMenu) => ({ ...gc, key: gc.key || `_child_${gc.label}` })),
+            })),
         }))
         .filter((m, i, arr) => !m.key || arr.findIndex((x) => x.key === m.key) === i)
 
@@ -457,6 +491,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         firstMenus,
         systemBottomMenus,
         secondMenusMap,
+        allMenus,
       })
 
       await get().fetchFavorites()

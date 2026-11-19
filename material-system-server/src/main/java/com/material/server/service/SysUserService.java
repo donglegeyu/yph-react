@@ -21,7 +21,11 @@ public interface SysUserService extends IService<SysUser> {
 
     void updateStatus(Long id, Integer status);
 
-    void resetPassword(Long id);
+    /**
+     * 重置密码为随机 8 位（含大小写字母+数字，去除易混淆字符）。
+     * 返回明文新密码，供管理员一次性告知用户；库内仅存 BCrypt 哈希。
+     */
+    String resetPassword(Long id);
 
     void assignDomains(Long userId, Long[] domainIds);
 

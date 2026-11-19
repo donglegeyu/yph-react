@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { usePagePerms } from './usePagePerms'
 
 export interface ActionButton {
   key: string
@@ -30,6 +31,8 @@ export interface UseActionsOptions {
 
 export function useActions(options: UseActionsOptions = {}) {
   const navigate = useNavigate()
+  // 按钮权限派生（V2.1 §10）：编辑/提交 ← api:{menuKey}:update，删除 ← api:{menuKey}:delete
+  const { canAction } = usePagePerms()
 
   const { detailPath, editPath, deleteApi, onDeleteSuccess, onDetail, onEdit, onDelete, onSubmit } = options
 
@@ -117,18 +120,22 @@ export function useActions(options: UseActionsOptions = {}) {
   function getActionButtons(record: any, customButtons?: ActionButton[]): ActionButton[] {
     const buttons: ActionButton[] = [
       { key: 'detail', label: '详情', type: 'text', onClick: () => handleDetail(record) },
-      { key: 'edit', label: '编辑', type: 'text', onClick: () => handleEdit(record) },
-      ...(onSubmit ? [{ key: 'submit', label: '提交', type: 'text' as const, onClick: () => handleSubmit(record) }] : []),
-      { key: 'delete', label: '删除', confirm: true, confirmTitle: '确定删除？', type: 'text' as const, onClick: () => handleDelete(record) },
+      { key: 'edit', label: '编辑', type: 'text', hidden: !canAction('update'), onClick: () => handleEdit(record) },
+      ...(onSubmit ? [{ key: 'submit', label: '提交', type: 'text' as const, hidden: !canAction('update'), onClick: () => handleSubmit(record) }] : []),
+      { key: 'delete', label: '删除', confirm: true, confirmTitle: '确定删除？', type: 'text' as const, hidden: !canAction('delete'), onClick: () => handleDelete(record) },
     ]
     if (customButtons?.length) {
       const customMap = new Map(customButtons.map((btn) => [btn.key, btn]))
-      return buttons.map((btn) => {
-        const custom = customMap.get(btn.key)
-        return custom ? { ...btn, ...custom } : btn
-      })
+      return buttons
+        .map((btn) => {
+          const custom = customMap.get(btn.key)
+          return custom ? { ...btn, ...custom } : btn
+        })
+        // company-ui ActionCell 不识别 hidden，必须在此过滤（hidden 且未被 custom 显式覆盖的按钮不渲染）
+        .filter((btn) => !btn.hidden && btn.visible !== false)
     }
-    return buttons
+    // company-ui ActionCell 不识别 hidden，必须在此过滤
+    return buttons.filter((btn) => !btn.hidden && btn.visible !== false)
   }
 
   function getDetailButton(record: any): ActionButton {
@@ -136,15 +143,15 @@ export function useActions(options: UseActionsOptions = {}) {
   }
 
   function getEditButton(record: any): ActionButton {
-    return { key: 'edit', label: '编辑', type: 'default', onClick: () => handleEdit(record) }
+    return { key: 'edit', label: '编辑', type: 'default', hidden: !canAction('update'), onClick: () => handleEdit(record) }
   }
 
   function getDeleteButton(record: any, confirmCallback?: () => void): ActionButton {
-    return { key: 'delete', label: '删除', confirm: true, confirmTitle: '确定删除？', onClick: () => handleDelete(record, confirmCallback) }
+    return { key: 'delete', label: '删除', confirm: true, confirmTitle: '确定删除？', hidden: !canAction('delete'), onClick: () => handleDelete(record, confirmCallback) }
   }
 
   function getSubmitButton(record: any): ActionButton {
-    return { key: 'submit', label: '提交', type: 'primary', onClick: () => handleSubmit(record) }
+    return { key: 'submit', label: '提交', type: 'primary', hidden: !canAction('update'), onClick: () => handleSubmit(record) }
   }
 
   function createCustomButton(key: string, label: string, onClick: (record: any) => void, options?: Partial<ActionButton>): ActionButton {

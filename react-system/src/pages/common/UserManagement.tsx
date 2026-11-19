@@ -1,20 +1,25 @@
-import { useEffect, useCallback, useState } from 'react'
+import { useEffect, useCallback, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Form, Input, Radio, Checkbox, Space, TreeSelect, Select } from 'antd'
+import { Form, Input, Radio, Checkbox, Space, TreeSelect, Select, InputNumber } from 'antd'
 import {
   CompanyButton,
   CompanyDrawer,
+  CompanyModal,
   CompanyMessage,
   CompanyTag,
-  SmartListTemplate,
+  TreeTableTemplate,
   ActionCell,
-  type FieldDefinition,
-  type ColumnField,
+  type TreeTableNode,
+  type StatisticsColumn,
+  type StatisticsFilterField,
 } from '@donglegeyu/company-ui'
 import { API_ENDPOINTS } from '@/constants/api'
-import { useListData, useMenuTitle, useSysUsers, useDomains } from '@/hooks'
+import { useMenuTitle, useSysUsers, useDomains } from '@/hooks'
 import type { Domain } from '@/hooks'
 import { useAppStore } from '@/store/app'
+
+/** 左树虚拟根节点 key：选中时查询全部用户（不带 deptId） */
+const ROOT_KEY = '__all__'
 
 interface DomainBrief {
   id: number
@@ -60,8 +65,23 @@ interface UserFormValues {
 
 interface DeptItem {
   id: number
+  parentId?: number
   deptName: string
+  deptCode?: string
+  sortOrder?: number
+  leaderUserId?: number
+  status?: number
+  userCount?: number
   children?: DeptItem[]
+}
+
+interface DeptFormValues {
+  deptName: string
+  deptCode?: string
+  parentId?: number
+  leaderUserId?: number
+  sortOrder?: number
+  status: number
 }
 
 interface RoleItem {
@@ -70,55 +90,112 @@ interface RoleItem {
   roleCode: string
 }
 
-const fields: FieldDefinition[] = [
-  { key: 'username', label: '用户名', type: 'input', width: 160 },
-  { key: 'nickname', label: '昵称', type: 'input', width: 160 },
-  { key: 'realName', label: '真实姓名', type: 'input', width: 120 },
-  { key: 'companyName', label: '所属公司', type: 'input', width: 140 },
-  { key: 'deptName', label: '所属部门', type: 'input', width: 140 },
-  { key: 'status', label: '状态', type: 'select', width: 100, options: [
-    { label: '全部', value: '' },
-    { label: '启用', value: 1 },
-    { label: '禁用', value: 0 },
-  ]},
-  { key: 'domains', label: '关联域', width: 220 },
-  { key: 'roles', label: '角色', width: 180 },
-  { key: 'createTime', label: '创建时间', type: 'date', width: 170 },
-  { key: 'action', label: '操作', width: 200, fixed: 'right' },
-]
+/** 后端嵌套部门树 → 左树扁平节点（parent 指向父节点 key，组件内部按此组装层级） */
+function flattenDepts(depts: DeptItem[], parent?: string, out: TreeTableNode[] = []): TreeTableNode[] {
+  depts.forEach((d) => {
+    out.push({ key: String(d.id), label: d.deptName, parent })
+    if (d.children && d.children.length > 0) flattenDepts(d.children, String(d.id), out)
+  })
+  return out
+}
 
-const defaultColumnFields: ColumnField[] = [
-  { key: 'username', label: '用户名', visible: true, width: 140 },
-  { key: 'nickname', label: '昵称', visible: true, width: 120 },
-  { key: 'realName', label: '真实姓名', visible: true, width: 120 },
-  { key: 'companyName', label: '所属公司', visible: true, width: 140 },
-  { key: 'deptName', label: '所属部门', visible: true, width: 140 },
-  { key: 'status', label: '状态', visible: true, width: 90 },
-  { key: 'domains', label: '关联域', visible: true, width: 200 },
-  { key: 'roles', label: '角色', visible: true, width: 160 },
-  { key: 'createTime', label: '创建时间', visible: true, width: 170 },
-]
-
-const STORAGE_KEY = 'user-management-column-settings-v2'
-
-function buildDeptTreeData(depts: DeptItem[]): Array<{
-  title: string
-  value: number
-  children?: ReturnType<typeof buildDeptTreeData>
-}> {
+/** 后端嵌套部门树 → TreeSelect 数据（disabledIds 用于编辑时排除自身及子孙） */
+function buildDeptTreeData(
+  depts: DeptItem[],
+  disabledIds: number[] = [],
+): Array<{ title: string; value: number; disabled?: boolean; children?: ReturnType<typeof buildDeptTreeData> }> {
   return depts.map((d) => ({
     title: d.deptName,
     value: d.id,
-    children: d.children && d.children.length > 0 ? buildDeptTreeData(d.children) : undefined,
+    disabled: disabledIds.includes(d.id),
+    children: d.children && d.children.length > 0 ? buildDeptTreeData(d.children, disabledIds) : undefined,
   }))
 }
 
-export default function UserManagement() {
-  const { loading, dataSource, pagination, filterParams, setFilterParams, fetchData, refresh } = useListData<UserRecord>({
-    apiEndpoint: API_ENDPOINTS.SYS_USERS,
-    defaultPageSize: 20,
+/** 收集某节点及其全部子孙 id（编辑部门时禁止选择自身子树作为父级） */
+function collectSubtreeIds(depts: DeptItem[], rootId: number, acc: number[] = []): number[] {
+  depts.forEach((d) => {
+    if (d.id === rootId) {
+      const walk = (node: DeptItem) => {
+        acc.push(node.id)
+        node.children?.forEach(walk)
+      }
+      walk(d)
+    } else if (d.children && d.children.length > 0) {
+      collectSubtreeIds(d.children, rootId, acc)
+    }
   })
+  return acc
+}
 
+const filterFields: StatisticsFilterField[] = [
+  {
+    key: 'status',
+    label: '状态',
+    type: 'select',
+    placeholder: '请选择',
+    options: [
+      { label: '启用', value: 1 },
+      { label: '禁用', value: 0 },
+    ],
+  },
+]
+
+const columns: StatisticsColumn<UserRecord>[] = [
+  { key: 'username', label: '用户名', width: 140 },
+  { key: 'nickname', label: '昵称', width: 120 },
+  {
+    key: 'realName',
+    label: '真实姓名',
+    width: 120,
+    render: (_, record) => record.realName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+  },
+  {
+    key: 'companyName',
+    label: '所属公司',
+    width: 140,
+    render: (_, record) => record.companyName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+  },
+  {
+    key: 'deptName',
+    label: '所属部门',
+    width: 140,
+    render: (_, record) => record.deptName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+  },
+  {
+    key: 'status',
+    label: '状态',
+    width: 90,
+    render: (_, record) => (
+      <CompanyTag color={record.status === 1 ? 'success' : 'default'}>
+        {record.status === 1 ? '启用' : '禁用'}
+      </CompanyTag>
+    ),
+  },
+  {
+    key: 'domains',
+    label: '关联域',
+    width: 200,
+    render: (_, record) => {
+      const domains = record.domains || []
+      if (domains.length === 0) return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+      return <span>{domains.map((d) => d.domainName).join('、')}</span>
+    },
+  },
+  {
+    key: 'roles',
+    label: '角色',
+    width: 160,
+    render: (_, record) => {
+      const roles = record.roles || []
+      if (roles.length === 0) return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+      return <span>{roles.map((r) => r.roleName).join('、')}</span>
+    },
+  },
+  { key: 'createTime', label: '创建时间', width: 170 },
+]
+
+export default function UserManagement() {
   const menuTitle = useMenuTitle()
 
   const currentUserId = useAppStore((s) => s.userInfo.id)
@@ -127,23 +204,17 @@ export default function UserManagement() {
   const { createUser, updateUser, updateUserStatus, resetPassword, fetchUserDomains, assignDomains } = useSysUsers()
   const { fetchAllDomains } = useDomains()
 
-  const [columnFields, setColumnFields] = useState<ColumnField[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed
-      }
-    } catch { /* ignore */ }
-    return defaultColumnFields
-  })
+  // 左树当前选中部门（ref 供 fetchData 闭包读取；TreeTableTemplate 以 selectedKey 为 key 重挂载列表区）
+  const selectedDeptRef = useRef<string>(ROOT_KEY)
+
+  const [deptTree, setDeptTree] = useState<DeptItem[]>([])
+  const [roleList, setRoleList] = useState<RoleItem[]>([])
+  const [leaderOptions, setLeaderOptions] = useState<Array<{ label: string; value: number }>>([])
 
   const [formVisible, setFormVisible] = useState(false)
   const [formLoading, setFormLoading] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [form] = Form.useForm<UserFormValues>()
-  const [deptTree, setDeptTree] = useState<DeptItem[]>([])
-  const [roleList, setRoleList] = useState<RoleItem[]>([])
   const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([])
 
   const [domainVisible, setDomainVisible] = useState(false)
@@ -152,45 +223,92 @@ export default function UserManagement() {
   const [allDomains, setAllDomains] = useState<Domain[]>([])
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
 
+  const [deptModalVisible, setDeptModalVisible] = useState(false)
+  const [deptSaving, setDeptSaving] = useState(false)
+  const [deptEditing, setDeptEditing] = useState<DeptItem | null>(null)
+  const [deptParentId, setDeptParentId] = useState<number | undefined>(undefined)
+  const [deptForm] = Form.useForm<DeptFormValues>()
+
   const navigate = useNavigate()
 
-  const handleColumnSettingsConfirm = useCallback((nextFields: ColumnField[]) => {
-    setColumnFields(nextFields)
+  /** 加载部门树（左树 + 表单下拉共用） */
+  const loadDeptTree = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextFields))
+      const res = await fetch(API_ENDPOINTS.SYS_DEPTS)
+      const json = await res.json()
+      if (json.code === 200) setDeptTree(json.data || [])
     } catch { /* ignore */ }
   }, [])
 
-  const handleColumnSettingsReset = useCallback(() => {
-    setColumnFields(defaultColumnFields)
+  /** 加载角色列表 + 负责人下拉数据 */
+  const loadRolesAndLeaders = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultColumnFields))
-    } catch { /* ignore */ }
-  }, [])
-
-  const loadDeptAndRoles = useCallback(async () => {
-    try {
-      const [deptRes, roleRes] = await Promise.all([
-        fetch(API_ENDPOINTS.SYS_DEPTS),
+      const [roleRes, userRes] = await Promise.all([
         fetch(`${API_ENDPOINTS.SYS_ROLES}/all`),
+        fetch(`${API_ENDPOINTS.SYS_USERS}?current=1&size=500`),
       ])
-      const deptJson = await deptRes.json()
       const roleJson = await roleRes.json()
-      if (deptJson.code === 200) setDeptTree(deptJson.data || [])
+      const userJson = await userRes.json()
       if (roleJson.code === 200) setRoleList(roleJson.data || [])
+      if (userJson.code === 200) {
+        const users: UserRecord[] = Array.isArray(userJson.data)
+          ? userJson.data
+          : userJson.data?.records ?? []
+        setLeaderOptions(users.map((u) => ({ label: `${u.nickname}（${u.username}）`, value: u.id })))
+      }
     } catch { /* ignore */ }
   }, [])
 
-  const openCreate = useCallback(async () => {
+  useEffect(() => {
+    loadDeptTree()
+    loadRolesAndLeaders()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** 用户列表请求：TreeTableTemplate 列表区契约（切换部门时组件以 selectedKey 重挂载自动触发） */
+  const fetchUserList = useCallback(async (params: Record<string, unknown>) => {
+    const query = new URLSearchParams()
+    query.append('current', String(params.pageNum ?? 1))
+    query.append('size', String(params.pageSize ?? 20))
+    const deptKey = selectedDeptRef.current
+    if (deptKey && deptKey !== ROOT_KEY) query.append('deptId', deptKey)
+    ;['username', 'status'].forEach((k) => {
+      const v = params[k]
+      if (v !== undefined && v !== null && v !== '') query.append(k, String(v))
+    })
+    const res = await fetch(`${API_ENDPOINTS.SYS_USERS}?${query.toString()}`)
+    const json = await res.json()
+    if (json.code !== 200) throw new Error(json.message || '请求失败')
+    const list: UserRecord[] = Array.isArray(json.data) ? json.data : json.data?.records ?? []
+    const total = json.total ?? json.data?.total ?? list.length
+    return {
+      list,
+      total,
+      pageNum: Number(params.pageNum ?? 1),
+      pageSize: Number(params.pageSize ?? 20),
+    }
+  }, [])
+
+  const handleTreeSelect = useCallback((key: string) => {
+    selectedDeptRef.current = key || ROOT_KEY
+  }, [])
+
+  // ---------- 用户表单 ----------
+
+  const openCreate = useCallback(() => {
     setEditingId(null)
     setSelectedRoleIds([])
     form.resetFields()
-    form.setFieldsValue({ status: 1, password: '123123' })
+    const selectedDept = selectedDeptRef.current
+    form.setFieldsValue({
+      status: 1,
+      password: '123123',
+      deptId: selectedDept && selectedDept !== ROOT_KEY ? Number(selectedDept) : undefined,
+    })
     setFormVisible(true)
-    await loadDeptAndRoles()
-  }, [form, loadDeptAndRoles])
+  }, [form])
 
-  const openEdit = useCallback(async (record: UserRecord) => {
+  const openEdit = useCallback((record: UserRecord) => {
     setEditingId(record.id)
     setSelectedRoleIds((record.roles || []).map((r) => r.id))
     form.setFieldsValue({
@@ -204,8 +322,7 @@ export default function UserManagement() {
       roleIds: (record.roles || []).map((r) => r.id),
     })
     setFormVisible(true)
-    await loadDeptAndRoles()
-  }, [form, loadDeptAndRoles])
+  }, [form])
 
   const handleFormSubmit = useCallback(async () => {
     try {
@@ -218,7 +335,7 @@ export default function UserManagement() {
         if (newId !== null) {
           CompanyMessage.success('新增成功')
           setFormVisible(false)
-          refresh()
+          loadDeptTree()
         } else {
           CompanyMessage.error('新增失败，请稍后重试')
         }
@@ -227,7 +344,7 @@ export default function UserManagement() {
         if (ok) {
           CompanyMessage.success('编辑成功')
           setFormVisible(false)
-          refresh()
+          loadDeptTree()
           if (editingId === currentUserId) {
             setUserInfo({
               id: editingId,
@@ -245,23 +362,24 @@ export default function UserManagement() {
     } finally {
       setFormLoading(false)
     }
-  }, [form, editingId, selectedRoleIds, createUser, updateUser, refresh, currentUserId, setUserInfo])
+  }, [form, editingId, selectedRoleIds, createUser, updateUser, loadDeptTree, currentUserId, setUserInfo])
 
   const handleToggleStatus = useCallback(async (record: UserRecord) => {
     const newStatus = record.status === 1 ? 0 : 1
     const ok = await updateUserStatus(record.id, newStatus)
     if (ok) {
       CompanyMessage.success(newStatus === 1 ? '已启用' : '已禁用')
-      refresh()
     } else {
       CompanyMessage.error('操作失败，请稍后重试')
     }
-  }, [updateUserStatus, refresh])
+  }, [updateUserStatus])
+
+  const [resetPwdInfo, setResetPwdInfo] = useState<{ username: string; password: string } | null>(null)
 
   const handleResetPassword = useCallback(async (record: UserRecord) => {
     const pwd = await resetPassword(record.id)
     if (pwd !== null) {
-      CompanyMessage.success(`密码已重置为：${pwd}`)
+      setResetPwdInfo({ username: record.username, password: pwd })
     } else {
       CompanyMessage.error('重置失败，请稍后重试')
     }
@@ -287,113 +405,166 @@ export default function UserManagement() {
     if (ok) {
       CompanyMessage.success('域分配已更新')
       setDomainVisible(false)
-      refresh()
     } else {
       CompanyMessage.error('分配失败，请稍后重试')
     }
-  }, [domainUserId, selectedDomainIds, assignDomains, refresh])
+  }, [domainUserId, selectedDomainIds, assignDomains])
 
-  const toolbarActions = (
-    <CompanyButton type="primary" onClick={openCreate}>
-      新增用户
-    </CompanyButton>
-  )
+  // ---------- 部门表单 ----------
 
-  const bodyCell = useCallback(
-    (column: Record<string, unknown>, record: Record<string, unknown>) => {
-      const userRecord = record as unknown as UserRecord
+  const openDeptCreate = useCallback((parentId?: number) => {
+    setDeptEditing(null)
+    setDeptParentId(parentId)
+    deptForm.resetFields()
+    deptForm.setFieldsValue({ status: 1, parentId, sortOrder: 0 })
+    setDeptModalVisible(true)
+  }, [deptForm])
 
-      if (column.key === 'status') {
-        return (
-          <CompanyTag color={userRecord.status === 1 ? 'success' : 'default'}>
-            {userRecord.status === 1 ? '启用' : '禁用'}
-          </CompanyTag>
-        )
+  const openDeptEdit = useCallback((dept: DeptItem) => {
+    setDeptEditing(dept)
+    setDeptParentId(undefined)
+    deptForm.setFieldsValue({
+      deptName: dept.deptName,
+      deptCode: dept.deptCode,
+      parentId: dept.parentId,
+      leaderUserId: dept.leaderUserId,
+      sortOrder: dept.sortOrder ?? 0,
+      status: dept.status ?? 1,
+    })
+    setDeptModalVisible(true)
+  }, [deptForm])
+
+  const handleNodeEdit = useCallback((key: string) => {
+    const find = (nodes: DeptItem[]): DeptItem | undefined => {
+      for (const n of nodes) {
+        if (String(n.id) === key) return n
+        const hit = n.children ? find(n.children) : undefined
+        if (hit) return hit
       }
+      return undefined
+    }
+    const dept = find(deptTree)
+    if (dept) openDeptEdit(dept)
+  }, [deptTree, openDeptEdit])
 
-      if (column.key === 'domains') {
-        const domains = userRecord.domains || []
-        if (domains.length === 0) {
-          return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+  const handleNodeDelete = useCallback((key: string) => {
+    const id = Number(key)
+    CompanyModal.confirm({
+      title: '删除部门',
+      content: '删除后不可恢复，确认删除该部门吗？',
+      okText: '删除',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          const res = await fetch(`${API_ENDPOINTS.SYS_DEPTS}/${id}`, { method: 'DELETE' })
+          const json = await res.json()
+          if (json.code === 200) {
+            CompanyMessage.success('删除成功')
+            loadDeptTree()
+          } else {
+            CompanyMessage.error(json.message || '删除失败')
+          }
+        } catch {
+          CompanyMessage.error('删除失败，请稍后重试')
         }
-        return <span>{domains.map((d) => d.domainName).join('、')}</span>
+      },
+    })
+  }, [loadDeptTree])
+
+  const handleDeptSubmit = useCallback(async () => {
+    try {
+      const values = await deptForm.validateFields()
+      setDeptSaving(true)
+      const payload = {
+        deptName: values.deptName,
+        deptCode: values.deptCode,
+        parentId: values.parentId,
+        leaderUserId: values.leaderUserId,
+        sortOrder: values.sortOrder ?? 0,
+        status: values.status,
       }
-
-      if (column.key === 'roles') {
-        const roles = userRecord.roles || []
-        if (roles.length === 0) {
-          return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
-        }
-        return <span>{roles.map((r) => r.roleName).join('、')}</span>
+      let ok = false
+      if (deptEditing) {
+        const res = await fetch(`${API_ENDPOINTS.SYS_DEPTS}/${deptEditing.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const json = await res.json()
+        ok = json.code === 200
+      } else {
+        const res = await fetch(API_ENDPOINTS.SYS_DEPTS, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const json = await res.json()
+        ok = json.code === 200
       }
-
-      if (column.key === 'companyName') {
-        return <span>{userRecord.companyName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>}</span>
+      if (ok) {
+        CompanyMessage.success(deptEditing ? '编辑成功' : '新增成功')
+        setDeptModalVisible(false)
+        loadDeptTree()
+      } else {
+        CompanyMessage.error(deptEditing ? '编辑失败' : '新增失败')
       }
+    } catch {
+      /* 校验失败 */
+    } finally {
+      setDeptSaving(false)
+    }
+  }, [deptForm, deptEditing, loadDeptTree])
 
-      if (column.key === 'deptName') {
-        return <span>{userRecord.deptName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>}</span>
-      }
+  // ---------- 左树数据 ----------
 
-      if (column.key === 'realName') {
-        return <span>{userRecord.realName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>}</span>
-      }
+  const treeData = flattenDepts(deptTree)
 
-      if (column.key === 'action') {
-        const buttons = [
-          { key: 'detail', label: '详情', onClick: () => navigate(`/user-management/${userRecord.id}`) },
-          { key: 'edit', label: '编辑', onClick: () => openEdit(userRecord) },
-          {
-            key: 'domain',
-            label: '分配域',
-            onClick: () => openAssignDomains(userRecord),
-          },
-          {
-            key: 'resetPwd',
-            label: '重置密码',
-            onClick: () => handleResetPassword(userRecord),
-          },
-          {
-            key: 'toggle',
-            label: userRecord.status === 1 ? '禁用' : '启用',
-            onClick: () => handleToggleStatus(userRecord),
-          },
-        ]
-        return <ActionCell buttons={buttons} />
-      }
-
-      return null
-    },
-    [navigate, openEdit, openAssignDomains, handleResetPassword, handleToggleStatus]
-  )
-
-  useEffect(() => {
-    fetchData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const deptDisabledIds = deptEditing ? collectSubtreeIds(deptTree, deptEditing.id) : []
+  const deptTreeSelectData = buildDeptTreeData(deptTree, deptDisabledIds)
 
   return (
     <>
-      <SmartListTemplate
+      <TreeTableTemplate<UserRecord>
         title={menuTitle || '用户管理'}
-        fields={fields}
-        dataSource={dataSource}
-        loading={loading}
-        pagination={pagination}
-        filterParams={filterParams}
-        onFilterParamsChange={setFilterParams}
-        onSearch={(data) => fetchData(data)}
-        onReset={() => {
-          setFilterParams({})
-          fetchData({})
+        viewEndpoint={API_ENDPOINTS.SYS_USER_VIEWS}
+        treeData={treeData}
+        rootNode={{ key: ROOT_KEY, label: '全部组织' }}
+        treeSearchPlaceholder="搜索部门名称"
+        defaultSelectedKey={ROOT_KEY}
+        onTreeSelect={handleTreeSelect}
+        onNodeAdd={(key) => openDeptCreate(Number(key))}
+        onNodeEdit={handleNodeEdit}
+        onNodeDelete={handleNodeDelete}
+        onTreeAdd={() => openDeptCreate(undefined)}
+        treeAddText="新增部门"
+        treeWidth={260}
+        toolbarRightExtra={
+          <CompanyButton type="primary" onClick={openCreate}>
+            新增用户
+          </CompanyButton>
+        }
+        searchKey="username"
+        searchPlaceholder="搜索用户名"
+        filterFields={filterFields}
+        columns={columns}
+        actionColumn={{
+          width: 200,
+          title: '操作',
+          render: (record: UserRecord, _index: number) => (
+            <ActionCell
+              buttons={[
+                { key: 'detail', label: '详情', onClick: () => navigate(`/user-management/${record.id}`) },
+                { key: 'edit', label: '编辑', onClick: () => openEdit(record) },
+                { key: 'domain', label: '分配域', onClick: () => openAssignDomains(record) },
+                { key: 'resetPwd', label: '重置密码', onClick: () => handleResetPassword(record) },
+                { key: 'toggle', label: record.status === 1 ? '禁用' : '启用', onClick: () => handleToggleStatus(record) },
+              ]}
+            />
+          ),
         }}
-        columnFields={columnFields}
-        defaultColumnFields={defaultColumnFields}
-        onColumnSettingsChange={handleColumnSettingsConfirm}
-        onColumnSettingsReset={handleColumnSettingsReset}
-        onRefresh={refresh}
-        toolbarActions={toolbarActions}
-        bodyCell={bodyCell}
+        fetchData={fetchUserList}
+        defaultPageSize={20}
+        rowKey="id"
       />
 
       <CompanyDrawer
@@ -509,6 +680,102 @@ export default function UserManagement() {
           </Checkbox.Group>
         )}
       </CompanyDrawer>
+
+      <CompanyModal
+        title={deptEditing ? '编辑部门' : deptParentId ? '新增子部门' : '新增部门'}
+        open={deptModalVisible}
+        onCancel={() => setDeptModalVisible(false)}
+        onOk={handleDeptSubmit}
+        confirmLoading={deptSaving}
+        destroyOnHidden
+      >
+        <Form form={deptForm} layout="vertical">
+          <Form.Item
+            name="deptName"
+            label="部门名称"
+            rules={[{ required: true, message: '请输入' }]}
+          >
+            <Input placeholder="请输入" maxLength={50} />
+          </Form.Item>
+          <Form.Item name="deptCode" label="部门编码">
+            <Input placeholder="请输入" maxLength={50} />
+          </Form.Item>
+          <Form.Item name="parentId" label="上级部门">
+            <TreeSelect
+              treeData={deptTreeSelectData}
+              placeholder={deptEditing ? '不选则为顶级部门' : '不选则为顶级部门'}
+              allowClear
+              treeDefaultExpandAll
+            />
+          </Form.Item>
+          <Form.Item name="leaderUserId" label="部门负责人">
+            <Select
+              placeholder="请选择"
+              options={leaderOptions}
+              showSearch
+              optionFilterProp="label"
+              allowClear
+            />
+          </Form.Item>
+          <Form.Item name="sortOrder" label="排序">
+            <InputNumber min={0} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="status" label="状态">
+            <Radio.Group>
+              <Radio value={1}>启用</Radio>
+              <Radio value={0}>禁用</Radio>
+            </Radio.Group>
+          </Form.Item>
+        </Form>
+      </CompanyModal>
+
+      <CompanyModal
+        title="密码已重置"
+        open={resetPwdInfo !== null}
+        onCancel={() => setResetPwdInfo(null)}
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <CompanyButton onClick={() => setResetPwdInfo(null)}>关闭</CompanyButton>
+            <CompanyButton
+              type="primary"
+              onClick={() => {
+                if (resetPwdInfo) {
+                  navigator.clipboard.writeText(resetPwdInfo.password)
+                  CompanyMessage.success('新密码已复制到剪贴板')
+                }
+              }}
+            >
+              复制密码
+            </CompanyButton>
+          </div>
+        }
+      >
+        {resetPwdInfo && (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <div>
+              用户 <strong>{resetPwdInfo.username}</strong> 的新密码为：
+            </div>
+            <div
+              style={{
+                fontFamily: 'monospace',
+                fontSize: 20,
+                fontWeight: 600,
+                letterSpacing: 2,
+                textAlign: 'center',
+                padding: '12px 0',
+                background: 'rgba(0,0,0,0.04)',
+                borderRadius: 8,
+                userSelect: 'all',
+              }}
+            >
+              {resetPwdInfo.password}
+            </div>
+            <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+              请立即复制并告知用户，此弹窗关闭后无法再次查看。
+            </div>
+          </Space>
+        )}
+      </CompanyModal>
     </>
   )
 }

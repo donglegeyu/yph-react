@@ -41,7 +41,10 @@ services:
       - uploads-data:/app/uploads
       - ./src/main/resources/db/migration:/app/migration:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/api/nav-menus"]
+      # /api/nav-menus 已收紧为需要登录（无 token 401），改用白名单端点探活；
+      # --noproxy '*'：容器被注入宿主机代理变量(http_proxy=127.0.0.1:15236)，localhost 不命中
+      # NO_PROXY 规则会导致 curl 走代理连不上，必须强制直连
+      test: ["CMD", "curl", "-f", "--noproxy", "*", "http://localhost:8081/v3/api-docs"]
       interval: 30s
       timeout: 5s
       retries: 3

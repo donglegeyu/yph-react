@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.entity.NavMenu;
 import com.material.server.service.NavMenuService;
@@ -36,6 +37,7 @@ public class NavMenuController {
     }
 
     @PostMapping
+    @RequirePerm("api:menu-management:create")
     public Result<Long> create(@RequestBody NavMenu menu) {
         int level = navMenuService.calculateLevel(menu.getParentId());
         menu.setLevel(level);
@@ -44,6 +46,7 @@ public class NavMenuController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:menu-management:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody NavMenu menu) {
         menu.setId(id);
         int level = navMenuService.calculateLevel(menu.getParentId());
@@ -54,18 +57,21 @@ public class NavMenuController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:menu-management:delete")
     public Result<Void> delete(@PathVariable Long id) {
         navMenuService.removeById(id);
         return Result.success();
     }
 
     @PutMapping("/batch-status")
+    @RequirePerm("api:menu-management:update")
     public Result<Void> batchUpdateStatus(@RequestBody BatchStatusRequest request) {
         navMenuService.batchUpdateStatus(request.getIds(), request.getStatus());
         return Result.success();
     }
 
     @RequestMapping("/batch")
+    @RequirePerm("api:menu-management:delete")
     public Result<Void> batchDelete(@RequestBody BatchDeleteRequest request) {
         navMenuService.batchDelete(request.getIds());
         return Result.success();

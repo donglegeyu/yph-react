@@ -14,6 +14,7 @@ import {
 import type { FieldDefinition } from '@/types'
 import { API_ENDPOINTS } from '@/constants/api'
 import { useListData, useStatusMap, useDateFormat, useColumnSettings, useMenuTitle } from '@/hooks'
+import { usePagePerms } from '@/hooks/usePagePerms'
 
 const fields: FieldDefinition[] = [
   { key: 'materialName', label: '材料名称', type: 'input', width: 180, fixed: 'left' },
@@ -41,6 +42,9 @@ const fields: FieldDefinition[] = [
 ]
 
 export default function MaterialList() {
+  // 导出按钮权限派生（V2.1 §10）：api:material-apply:export
+  const { canAction } = usePagePerms()
+
   const navigate = useNavigate()
 
   const [columnSettingsDrawerVisible, setColumnSettingsDrawerVisible] = useState(false)
@@ -147,22 +151,24 @@ export default function MaterialList() {
       <CompanyButton type="primary" onClick={() => navigate('/materials/create')}>
         新增
       </CompanyButton>
-      <CompanyDropdown
-        popupRender={() => (
-          <Menu
-            onClick={handleExportMenuClick}
-            items={[
-              { key: 'export-all', label: '导出全部' },
-              { key: 'export-selected', label: '导出选中' },
-            ]}
-          />
-        )}
-      >
-        <CompanyButton style={{ display: 'inline-flex', alignItems: 'center' }}>
-          导出
-          <SvgIcon href="down" size={16} style={{ marginLeft: 4 }} />
-        </CompanyButton>
-      </CompanyDropdown>
+      {canAction('export') && (
+        <CompanyDropdown
+          popupRender={() => (
+            <Menu
+              onClick={handleExportMenuClick}
+              items={[
+                { key: 'export-all', label: '导出全部' },
+                { key: 'export-selected', label: '导出选中' },
+              ]}
+            />
+          )}
+        >
+          <CompanyButton style={{ display: 'inline-flex', alignItems: 'center' }}>
+            导出
+            <SvgIcon href="down" size={16} style={{ marginLeft: 4 }} />
+          </CompanyButton>
+        </CompanyDropdown>
+      )}
       <CompanyButton onClick={handleBatchImport}>
         导入
       </CompanyButton>

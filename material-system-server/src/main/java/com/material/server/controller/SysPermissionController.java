@@ -1,12 +1,15 @@
 package com.material.server.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.material.server.auth.UserContext;
+import com.material.server.common.Result;
 import com.material.server.dto.UserPermissionVO;
 import com.material.server.entity.*;
 import com.material.server.mapper.SysDomainMapper;
 import com.material.server.mapper.SysUserDomainMapper;
 import com.material.server.mapper.SysUserMapper;
 import com.material.server.service.NavMenuService;
+import com.material.server.service.PermissionService;
 import com.material.server.service.SysDomainMenuService;
 import com.material.server.service.SysDomainService;
 import com.material.server.service.SysPermissionService;
@@ -29,6 +32,20 @@ public class SysPermissionController {
     private final SysUserMapper sysUserMapper;
     private final NavMenuService navMenuService;
     private final SysPermissionService sysPermissionService;
+    private final PermissionService permissionService;
+
+    /**
+     * 当前登录用户的权限点集合（额度轨 ∪ 显式授权，PLATFORM 直通 *）。
+     * 前端路由守卫与按钮显隐派生的数据源（V2.1 §10）。
+     */
+    @GetMapping("/me/permissions")
+    public Result<Set<String>> myPermissions() {
+        UserContext.JwtUser user = UserContext.get();
+        if (user == null || user.userId() == null) {
+            return Result.error(401, "未登录");
+        }
+        return Result.success(permissionService.resolvePerms(user.userId()));
+    }
 
     @GetMapping("/users/{id}/permissions")
     public Map<String, Object> getUserPermissions(@PathVariable Long id) {

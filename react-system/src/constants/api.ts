@@ -18,6 +18,9 @@ export const API_ENDPOINTS = {
   NAV_MENUS_BATCH_STATUS: `${API_BASE}/nav-menus/batch-status`,
   CUSTOM_NAV_MENUS: `${API_BASE}/custom-nav-menus`,
 
+  // 当前用户权限点（V2.1 §10：路由守卫/按钮显隐派生数据源）
+  ME_PERMISSIONS: `${API_BASE}/sys/me/permissions`,
+
   // 收藏与视图
   FAVORITES: `${API_BASE}/favorites`,
   FAVORITES_MENU: `${API_BASE}/favorites/menu`,
@@ -64,6 +67,12 @@ export const API_ENDPOINTS = {
 
   // 用户管理
   SYS_USERS: `${API_BASE}/sys/users`,
+
+  // 配置诊断器「为什么看不到」（V2.1 §4.6）
+  PERMISSION_DIAGNOSE: `${API_BASE}/sys/permission-diagnose`,
+
+  // 用户管理页视图（复用 menu_view 表，pageType=user-management）
+  SYS_USER_VIEWS: `${API_BASE}/sys-user-views`,
 
   // 部门管理
   SYS_DEPTS: `${API_BASE}/sys/depts`,

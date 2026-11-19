@@ -3,12 +3,14 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.entity.SysDomain;
 import com.material.server.entity.SysDomainMenu;
 import com.material.server.entity.SysUserDomain;
 import com.material.server.mapper.SysDomainMenuMapper;
 import com.material.server.mapper.SysUserDomainMapper;
 import com.material.server.mapper.SysUserMapper;
+import com.material.server.service.AuditService;
 import com.material.server.service.SysDomainService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +29,7 @@ public class SysDomainController {
     private final SysDomainMenuMapper sysDomainMenuMapper;
     private final SysUserDomainMapper sysUserDomainMapper;
     private final SysUserMapper sysUserMapper;
+    private final AuditService auditService;
 
     @GetMapping
     public Map<String, Object> page(
@@ -111,8 +114,11 @@ public class SysDomainController {
     }
 
     @PostMapping
+    @RequirePerm("api:domain-manage:create")
     public Map<String, Object> create(@RequestBody SysDomain domain) {
         sysDomainService.create(domain);
+        auditService.logAuthzChange("DOMAIN_CONFIG", domain.getId(), "domain:" + domain.getDomainKey(),
+                Map.of("action", "create", "domainName", String.valueOf(domain.getDomainName())));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         response.put("data", domain.getId());
@@ -120,24 +126,34 @@ public class SysDomainController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:domain-manage:update")
     public Map<String, Object> update(@PathVariable Long id, @RequestBody SysDomain domain) {
         sysDomainService.update(id, domain);
+        auditService.logAuthzChange("DOMAIN_CONFIG", id, "domain:" + id,
+                Map.of("action", "update", "domainName", String.valueOf(domain.getDomainName())));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         return response;
     }
 
     @PutMapping("/{id}/status")
+    @RequirePerm("api:domain-manage:update")
     public Map<String, Object> updateStatus(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
         sysDomainService.updateStatus(id, body.get("status"));
+        auditService.logAuthzChange("DOMAIN_CONFIG", id, "domain:" + id,
+                Map.of("action", "updateStatus", "status", body.get("status")));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         return response;
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:domain-manage:delete")
     public Map<String, Object> delete(@PathVariable Long id) {
         boolean success = sysDomainService.deleteDomain(id);
+        if (success) {
+            auditService.logAuthzChange("DOMAIN_CONFIG", id, "domain:" + id, Map.of("action", "delete"));
+        }
         Map<String, Object> response = new HashMap<>();
         if (success) {
             response.put("code", 200);

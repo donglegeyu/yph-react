@@ -28,12 +28,14 @@ public final class UserContext {
             Long userId,
             String username,
             Long deptId,
+            String userType,
             List<String> roles,
             List<String> perms,
             long expiresAt
     ) {
+        /** 平台超管判定：sys_user.user_type = PLATFORM（V2.1：不再依赖 ROLE_ADMIN 角色码） */
         public boolean isAdmin() {
-            return roles != null && roles.contains("ROLE_ADMIN");
+            return "PLATFORM".equals(userType);
         }
 
         public boolean hasPerm(String code) {

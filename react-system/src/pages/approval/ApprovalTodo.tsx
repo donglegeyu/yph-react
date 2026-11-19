@@ -46,6 +46,14 @@ const filterFields = [
 
 interface TaskRecord extends TaskItem, Record<string, unknown> {}
 
+/** 统计卡片兜底值：接口未返回/失败时按 0 渲染，与列表失败时空态展示的容错语义保持一致 */
+const DEFAULT_CARDS: MyCards = {
+  myTodoCount: 0,
+  approachingOverdueCount: 0,
+  overdueCount: 0,
+  submitFailCount: 0,
+}
+
 export function ApprovalTodo() {
   const { token } = theme.useToken()
 
@@ -104,8 +112,8 @@ export function ApprovalTodo() {
   /** 操作成功后触发列表重拉（转办/加签后任务会从待办消失） */
   const [refreshKey, setRefreshKey] = useState(0)
 
-  /** 统计卡片数据：审批动作成功后随 refreshKey 重拉；加载失败静默降级（不渲染卡片区） */
-  const [cards, setCards] = useState<MyCards | null>(null)
+  /** 统计卡片数据：审批动作成功后随 refreshKey 重拉；接口失败保持兜底值（卡片区始终渲染） */
+  const [cards, setCards] = useState<MyCards>(DEFAULT_CARDS)
 
   useEffect(() => {
     let cancelled = false
@@ -121,14 +129,12 @@ export function ApprovalTodo() {
     }
   }, [refreshKey])
 
-  const statisticCards: StatisticCardConfig[] | undefined = cards
-    ? [
-        { key: 'myTodo', title: '我的待办', value: cards.myTodoCount },
-        { key: 'approachingOverdue', title: '即将超时', value: cards.approachingOverdueCount },
-        { key: 'overdue', title: '超时预警', value: cards.overdueCount },
-        { key: 'submitFail', title: '提交失败', value: cards.submitFailCount },
-      ]
-    : undefined
+  const statisticCards: StatisticCardConfig[] = [
+    { key: 'myTodo', title: '我的待办', value: cards.myTodoCount },
+    { key: 'approachingOverdue', title: '即将超时', value: cards.approachingOverdueCount },
+    { key: 'overdue', title: '超时预警', value: cards.overdueCount },
+    { key: 'submitFail', title: '提交失败', value: cards.submitFailCount },
+  ]
 
   const fetchData = useCallback(
     async (params: Record<string, unknown>): Promise<PageResponse<TaskRecord>> => {

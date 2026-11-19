@@ -39,7 +39,7 @@ public class JwtUtils {
     }
 
     public TokenResult createToken(Long userId, String username, Long deptId,
-                                   List<String> roles, List<String> perms) {
+                                   String userType, List<String> roles, List<String> perms) {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(expireSeconds, ChronoUnit.SECONDS);
         var builder = JWT.create()
@@ -53,6 +53,9 @@ public class JwtUtils {
         if (deptId != null) {
             builder.withClaim("deptId", deptId);
         }
+        if (userType != null) {
+            builder.withClaim("userType", userType);
+        }
         return new TokenResult(builder.sign(algorithm), expiresAt.toEpochMilli());
     }
 
@@ -61,10 +64,16 @@ public class JwtUtils {
         List<String> roles = readList(jwt, "roles");
         List<String> perms = readList(jwt, "perms");
         Long deptId = jwt.getClaim("deptId").isNull() ? null : jwt.getClaim("deptId").asLong();
+        // 旧 token（部署前签发，8h 内自然过期）无 userType claim：按角色码回推，避免存量超管会话失效
+        String userType = jwt.getClaim("userType").isNull() ? null : jwt.getClaim("userType").asString();
+        if (userType == null && roles.contains("ROLE_ADMIN")) {
+            userType = "PLATFORM";
+        }
         return new UserContext.JwtUser(
                 Long.valueOf(jwt.getSubject()),
                 jwt.getClaim("username").asString(),
                 deptId,
+                userType,
                 roles,
                 perms,
                 jwt.getExpiresAtAsInstant() == null ? 0L : jwt.getExpiresAtAsInstant().toEpochMilli()

@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.PageResult;
 import com.material.server.common.Result;
 import com.material.server.dto.DynamicQueryParam;
@@ -44,6 +45,7 @@ public class DynamicQueryController {
      * @param orderBy  排序，格式 field:dir，dir ∈ {asc, desc}
      */
     @GetMapping("/query")
+    @RequirePerm("page:page-generator") // 通用数据查询仅页面生成器可用（V2.1 §11 开发工具收敛）
     public Result<PageResult<Map<String, Object>>> query(
             @RequestParam String table,
             @RequestParam(defaultValue = "1") Integer current,

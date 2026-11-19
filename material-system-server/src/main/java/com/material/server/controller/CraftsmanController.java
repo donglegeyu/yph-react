@@ -3,6 +3,7 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.dto.CraftsmanCreateDTO;
 import com.material.server.entity.Craftsman;
@@ -23,6 +24,7 @@ public class CraftsmanController {
     private final CraftsmanService craftsmanService;
 
     @PostMapping
+    @RequirePerm("api:craftsman-search:create")
     public Result<Long> create(@RequestBody CraftsmanCreateDTO dto) {
         Long id = craftsmanService.createCraftsman(dto);
         return Result.success(id);
@@ -101,12 +103,14 @@ public class CraftsmanController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:craftsman-search:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody CraftsmanCreateDTO dto) {
         craftsmanService.updateCraftsman(id, dto);
         return Result.success();
     }
 
     @PutMapping("/{id}/status")
+    @RequirePerm("api:craftsman-search:update")
     public Result<Void> updateStatus(@PathVariable Long id, @RequestBody Craftsman request) {
         Craftsman craftsman = new Craftsman();
         craftsman.setId(id);

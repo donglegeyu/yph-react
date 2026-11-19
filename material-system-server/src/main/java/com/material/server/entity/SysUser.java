@@ -26,6 +26,9 @@ public class SysUser {
 
     private String email;
 
+    /** 用户类型：NORMAL 普通 / PLATFORM 平台超管（perms=* 直通） */
+    private String userType;
+
     private Integer status;
 
     private LocalDateTime lastLoginTime;

@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.dto.DbMetaRelationDTO;
 import com.material.server.dto.DbMetaSummaryDTO;
@@ -27,11 +28,13 @@ public class DatabaseMetaController {
     private final DatabaseMetaService databaseMetaService;
 
     @GetMapping("/summary")
+    @RequirePerm("page:db-meta") // 数据库元数据属开发工具（V2.1 §11）
     public Result<DbMetaSummaryDTO> summary() {
         return Result.success(databaseMetaService.getSummary());
     }
 
     @GetMapping("/tables")
+    @RequirePerm("page:db-meta")
     public Result<List<DbMetaTableDTO>> tables(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "false") boolean includeHidden) {
@@ -39,17 +42,20 @@ public class DatabaseMetaController {
     }
 
     @GetMapping("/tables/{table}")
+    @RequirePerm("page:db-meta")
     public Result<DbMetaTableDetailDTO> tableDetail(@PathVariable String table) {
         return Result.success(databaseMetaService.getTableDetail(table));
     }
 
     @GetMapping("/relations")
+    @RequirePerm("page:db-meta")
     public Result<List<DbMetaRelationDTO>> relations(
             @RequestParam(defaultValue = "all") String scope) {
         return Result.success(databaseMetaService.listRelations(scope));
     }
 
     @PostMapping("/refresh")
+    @RequirePerm("api:db-meta:update")
     public Result<Void> refresh() {
         databaseMetaService.refreshCache();
         return Result.success();

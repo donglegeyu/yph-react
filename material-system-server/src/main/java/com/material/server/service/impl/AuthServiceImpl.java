@@ -10,14 +10,18 @@ import com.material.server.entity.SysUser;
 import com.material.server.mapper.SysDeptMapper;
 import com.material.server.mapper.SysUserMapper;
 import com.material.server.service.AuthService;
+import com.material.server.service.PermissionService;
 import com.material.server.service.SysPermissionService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -25,7 +29,9 @@ public class AuthServiceImpl implements AuthService {
     private final SysUserMapper sysUserMapper;
     private final SysDeptMapper sysDeptMapper;
     private final SysPermissionService sysPermissionService;
+    private final PermissionService permissionService;
     private final JwtUtils jwtUtils;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public LoginResult login(String username, String password, String loginIp) {
@@ -47,7 +53,18 @@ public class AuthServiceImpl implements AuthService {
         if (user.getStatus() != null && user.getStatus() == 0) {
             throw new BusinessException(403, "账号已被停用，请联系管理员");
         }
-        if (!password.equals(user.getPassword())) {
+
+        // BCrypt 校验；明文兜底（兜底命中即懒迁移为哈希，理论上启动迁移已全部处理）
+        boolean matched = passwordEncoder.matches(password, user.getPassword());
+        if (!matched && password.equals(user.getPassword())) {
+            matched = true;
+            SysUser rehash = new SysUser();
+            rehash.setId(user.getId());
+            rehash.setPassword(passwordEncoder.encode(password));
+            sysUserMapper.updateById(rehash);
+            log.info("账号 {} 登录时懒迁移：明文密码已 BCrypt 哈希化", username);
+        }
+        if (!matched) {
             throw new BusinessException(401, "用户名或密码错误");
         }
 
@@ -60,21 +77,15 @@ public class AuthServiceImpl implements AuthService {
         LoginResult result = new LoginResult();
 
         List<String> roles = new ArrayList<>();
-        List<String> perms = new ArrayList<>();
         UserPermissionVO permission = sysPermissionService.getUserPermissions(user.getId());
-        if (permission != null) {
-            if (permission.getRoles() != null) {
-                permission.getRoles().forEach(role -> roles.add(role.getRoleCode()));
-            }
-            if (roles.contains("ROLE_ADMIN")) {
-                perms.add("*");
-            } else if (permission.getPermissions() != null) {
-                perms.addAll(permission.getPermissions());
-            }
+        if (permission != null && permission.getRoles() != null) {
+            permission.getRoles().forEach(role -> roles.add(role.getRoleCode()));
         }
+        // 权限点统一从 PermissionService 解析（额度轨 ∪ 显式授权，PLATFORM → *），与拦截器校验口径一致
+        List<String> perms = new ArrayList<>(permissionService.resolvePerms(user.getId()));
 
         JwtUtils.TokenResult token = jwtUtils.createToken(
-                user.getId(), user.getUsername(), user.getDeptId(), roles, perms);
+                user.getId(), user.getUsername(), user.getDeptId(), user.getUserType(), roles, perms);
         result.setToken(token.token());
         result.setExpiresAt(token.expiresAt());
         result.setRoles(roles);

@@ -9,9 +9,11 @@ import com.material.server.entity.*;
 import com.material.server.mapper.*;
 import com.material.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -24,6 +26,12 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final SysUserRoleMapper sysUserRoleMapper;
     private final SysRoleMapper sysRoleMapper;
     private final SysDeptMapper sysDeptMapper;
+    private final PasswordEncoder passwordEncoder;
+
+    /** 随机密码字符集：去除 0/O/1/l/I 等易混淆字符 */
+    private static final String PASSWORD_CHARS =
+            "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     @Override
     public IPage<SysUserVO> page(Page<SysUser> page, String username, Integer status, Long deptId) {
@@ -204,6 +212,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (user.getPassword() == null || user.getPassword().isEmpty()) {
             user.setPassword("123123");
         }
+        // 等保要求：密码不落明文，统一 BCrypt 哈希后入库
+        user.setPassword(passwordEncoder.encode(user.getPassword()));
         save(user);
         replaceUserRoles(user.getId(), roleIds);
         return user;
@@ -216,6 +226,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         // 密码为空则不更新密码
         if (user.getPassword() != null && user.getPassword().isEmpty()) {
             user.setPassword(null);
+        }
+        // 传入新密码时哈希后入库
+        if (user.getPassword() != null) {
+            user.setPassword(passwordEncoder.encode(user.getPassword()));
         }
         updateById(user);
         replaceUserRoles(id, roleIds);
@@ -245,11 +259,19 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     @Override
-    public void resetPassword(Long id) {
+    public String resetPassword(Long id) {
+        // 随机 8 位：大小写字母 + 数字（去除易混淆字符），管理员一次性转告用户
+        StringBuilder sb = new StringBuilder(8);
+        for (int i = 0; i < 8; i++) {
+            sb.append(PASSWORD_CHARS.charAt(RANDOM.nextInt(PASSWORD_CHARS.length())));
+        }
+        String rawPassword = sb.toString();
+
         SysUser user = new SysUser();
         user.setId(id);
-        user.setPassword("123123");
+        user.setPassword(passwordEncoder.encode(rawPassword));
         updateById(user);
+        return rawPassword;
     }
 
     @Override

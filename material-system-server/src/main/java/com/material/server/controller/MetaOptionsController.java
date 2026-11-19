@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.BusinessException;
 import com.material.server.common.Result;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class MetaOptionsController {
             Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_]{0,63}$");
 
     @GetMapping("/options")
+    @RequirePerm("page:page-generator") // 元数据选项仅页面生成器可用（V2.1 §11）
     public Result<List<Map<String, Object>>> options(
             @RequestParam String table,
             @RequestParam String labelKey,

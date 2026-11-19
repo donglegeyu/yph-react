@@ -19,3 +19,4 @@
 | Lombok 构建随机跳类 | approval-server 本机 mvn 构建时 Lombok 跳过第一个用注解的类且错误随修复转移；已彻底去 Lombok | [lombok-skip-class-on-build.md](./lombok-skip-class-on-build.md) |
 | Flyway 建表 collation 不一致 | 新建表未显式 COLLATE 用了 MySQL8 默认值，跨表 join 报 Illegal mix of collations | [flyway-table-collation-mismatch.md](./flyway-table-collation-mismatch.md) |
 | 菜单图标空白 | nav_menu.icon 名不在 MENU_ICON_MAP 映射表，sprite 无对应 symbol；已收敛为共享 menuIconMap.ts | [menu-icon-blank.md](./menu-icon-blank.md) |
+| 模板按钮位置 3 次返工 | StatisticsListPage/TreeTableTemplate 新增按钮槽位 skill 指引与 demo 相反；已修 skill（头部速查表）+ llms*.txt；正确答案：新增 → toolbarRightExtra（列设置图标左侧） | [template-toolbar-button-position.md](./template-toolbar-button-position.md) |

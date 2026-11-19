@@ -1,6 +1,7 @@
 package com.material.server.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.entity.PageDefinition;
 import com.material.server.entity.PageMigrationScript;
@@ -32,6 +33,7 @@ public class PageMigrationScriptController {
      * 脚本列表（最近 200 条，版本号倒序），联查页面当前迁移状态
      */
     @GetMapping
+    @RequirePerm("page:page-generator") // 迁移脚本存档仅页面生成器可用（V2.1 §11）
     public Result<List<PageMigrationScript>> list() {
         LambdaQueryWrapper<PageMigrationScript> query = new LambdaQueryWrapper<>();
         query.orderByDesc(PageMigrationScript::getVersion)

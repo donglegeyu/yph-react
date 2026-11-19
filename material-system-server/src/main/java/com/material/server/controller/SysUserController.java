@@ -2,8 +2,10 @@ package com.material.server.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.dto.SysUserVO;
 import com.material.server.entity.SysUser;
+import com.material.server.service.AuditService;
 import com.material.server.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +20,7 @@ import java.util.Map;
 public class SysUserController {
 
     private final SysUserService sysUserService;
+    private final AuditService auditService;
 
     @GetMapping
     public Map<String, Object> page(
@@ -48,6 +51,7 @@ public class SysUserController {
     }
 
     @PostMapping
+    @RequirePerm("api:user-management:create")
     public Map<String, Object> create(@RequestBody Map<String, Object> body) {
         SysUser user = new SysUser();
         user.setUsername((String) body.get("username"));
@@ -63,6 +67,8 @@ public class SysUserController {
         }
         List<Long> roleIds = extractLongList(body.get("roleIds"));
         sysUserService.create(user, roleIds);
+        auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + user.getUsername(),
+                Map.of("action", "create", "roleIds", roleIds == null ? List.of() : roleIds));
 
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
@@ -71,6 +77,7 @@ public class SysUserController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:user-management:update")
     public Map<String, Object> update(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         SysUser user = new SysUser();
         user.setUsername((String) body.get("username"));
@@ -88,6 +95,8 @@ public class SysUserController {
         }
         List<Long> roleIds = extractLongList(body.get("roleIds"));
         sysUserService.update(id, user, roleIds);
+        auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + user.getUsername(),
+                Map.of("action", "update", "roleIds", roleIds == null ? List.of() : roleIds));
 
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
@@ -110,25 +119,36 @@ public class SysUserController {
     }
 
     @PutMapping("/{id}/status")
+    @RequirePerm("api:user-management:update")
     public Map<String, Object> updateStatus(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
         sysUserService.updateStatus(id, body.get("status"));
+        auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + id,
+                Map.of("action", "updateStatus", "status", body.get("status")));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         return response;
     }
 
     @PutMapping("/{id}/reset-password")
+    @RequirePerm("api:user-management:update")
     public Map<String, Object> resetPassword(@PathVariable Long id) {
-        sysUserService.resetPassword(id);
+        // 返回随机新密码明文（一次性展示，管理员转告用户）；库内仅存 BCrypt 哈希
+        String newPassword = sysUserService.resetPassword(id);
+        // 审计只记事件，绝不记录密码本身
+        auditService.logAuthzChange("SENSITIVE_OP", null, "user:" + id,
+                Map.of("action", "resetPassword"));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
-        response.put("data", "123123");
+        response.put("data", newPassword);
         return response;
     }
 
     @PutMapping("/{id}/domains")
+    @RequirePerm("api:user-management:update")
     public Map<String, Object> assignDomains(@PathVariable Long id, @RequestBody Map<String, Long[]> body) {
         sysUserService.assignDomains(id, body.get("domainIds"));
+        auditService.logAuthzChange("AUTHZ_CHANGE", null, "user:" + id,
+                Map.of("action", "assignDomains", "domainIds", body.get("domainIds")));
         Map<String, Object> response = new HashMap<>();
         response.put("code", 200);
         return response;

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.auth.UserContext;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.dto.NotifySendDTO;
 import com.material.server.entity.NotifyMessage;
@@ -101,6 +102,7 @@ public class NotifyMessageController {
 
     /** 管理端发送站内信 */
     @PostMapping("/send")
+    @RequirePerm("api:notify-inbox:create")
     public Result<Integer> send(@RequestBody NotifySendDTO dto) {
         int count = notifyMessageService.sendByTemplate(
                 dto.getTemplateCode(), dto.getUserIds(), dto.getParams(), dto.getDomainId());

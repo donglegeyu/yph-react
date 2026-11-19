@@ -1,6 +1,8 @@
-import { Outlet, useLocation } from 'react-router-dom'
-import { useEffect, useMemo } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo } from 'react'
+import { Empty, Space } from 'antd'
 import { useAppStore } from '@/store/app'
+import { CompanyButton } from '@donglegeyu/company-ui'
 import { AiAssistantProvider } from '@donglegeyu/company-ui'
 import { SseAiTransport } from '@/utils/aiTransport'
 import {
@@ -11,8 +13,7 @@ import AiNavigationBridge from '@/ai/AiNavigationBridge'
 import { NavigationAiTransport } from '@/ai/NavigationAiTransport'
 import { BaseContextAiTransport } from '@/ai/BaseContextAiTransport'
 import AiAssistantAside from './AiAssistantAside'
-import FirstSidebar from './FirstSidebar'
-import SecondSidebar from './SecondSidebar'
+import AppSidebar from './AppSidebar'
 import TabBar from './TabBar'
 
 export default function MainLayout() {
@@ -20,13 +21,27 @@ export default function MainLayout() {
   const loadSidebarPreference = useAppStore((s) => s.loadSidebarPreference)
   const tabs = useAppStore((s) => s.tabs)
   const activeTabKey = useAppStore((s) => s.activeTabKey)
+  const menusLoaded = useAppStore((s) => s.menusLoaded)
+  const firstMenus = useAppStore((s) => s.firstMenus)
   const location = useLocation()
+  const navigate = useNavigate()
 
   useEffect(() => {
     fetchMenus({ resetActive: false })
     loadSidebarPreference()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /* 无角色引导：菜单加载完成且一级菜单为空 → 不白屏，展示引导页 */
+  const noMenus = menusLoaded && firstMenus.length === 0
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem('token')
+    localStorage.removeItem('token:expiresAt')
+    localStorage.removeItem('app:userInfo')
+    localStorage.removeItem('app:permissions')
+    navigate('/login')
+  }, [navigate])
 
   // AI 助手：按当前页签查找页面注册的能力契约（未注册 = undefined，降级为通用问答）
   const capabilityKey = resolvePageCapabilityKey(activeTabKey, location.pathname)
@@ -79,8 +94,7 @@ export default function MainLayout() {
           background: '#F5F5F5',
         }}
       >
-        <FirstSidebar />
-        <SecondSidebar />
+        <AppSidebar />
         <div
           style={{
             flex: 1,
@@ -93,7 +107,32 @@ export default function MainLayout() {
         >
           <TabBar />
           <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', position: 'relative' }}>
-            <Outlet />
+            {noMenus ? (
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Empty
+                  description={
+                    <Space direction="vertical" size={8}>
+                      <span style={{ fontSize: 16, fontWeight: 600 }}>暂无菜单权限</span>
+                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)' }}>
+                        当前账号尚未分配角色，或角色未配置菜单权限，请联系管理员在「用户管理」中分配
+                      </span>
+                    </Space>
+                  }
+                  style={{ padding: 40 }}
+                >
+                  <CompanyButton onClick={handleLogout}>退出登录</CompanyButton>
+                </Empty>
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </div>
         </div>
         <AiAssistantAside />

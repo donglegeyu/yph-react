@@ -5,14 +5,15 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.material.server.entity.NavMenu;
 import com.material.server.entity.SysDomain;
 import com.material.server.entity.SysDomainMenu;
-import com.material.server.entity.SysRole;
 import com.material.server.entity.SysRoleMenu;
+import com.material.server.entity.SysUser;
 import com.material.server.entity.SysUserRole;
 import com.material.server.mapper.NavMenuMapper;
 import com.material.server.mapper.SysDomainMapper;
 import com.material.server.mapper.SysDomainMenuMapper;
 import com.material.server.mapper.SysRoleMapper;
 import com.material.server.mapper.SysRoleMenuMapper;
+import com.material.server.mapper.SysUserMapper;
 import com.material.server.mapper.SysUserRoleMapper;
 import com.material.server.service.NavMenuService;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +36,7 @@ public class NavMenuServiceImpl extends ServiceImpl<NavMenuMapper, NavMenu> impl
     private final SysUserRoleMapper sysUserRoleMapper;
     private final SysRoleMapper sysRoleMapper;
     private final SysRoleMenuMapper sysRoleMenuMapper;
+    private final SysUserMapper sysUserMapper;
 
     @Override
     public List<NavMenu> getTreeList() {
@@ -123,12 +125,13 @@ public class NavMenuServiceImpl extends ServiceImpl<NavMenuMapper, NavMenu> impl
             return filterTreeByAllowedIds(domainTree, java.util.Collections.emptySet());
         }
 
-        Set<Long> roleIds = userRoles.stream().map(SysUserRole::getRoleId).collect(Collectors.toSet());
-        List<SysRole> roles = sysRoleMapper.selectBatchIds(roleIds);
-        boolean isAdmin = roles.stream().anyMatch(r -> "ROLE_ADMIN".equals(r.getRoleCode()));
-        if (isAdmin) {
+        // 平台超管短路：user_type=PLATFORM 直接看域全量树（V2.1：不再依赖 ROLE_ADMIN 角色码）
+        SysUser operator = sysUserMapper.selectById(userId);
+        if (operator != null && "PLATFORM".equals(operator.getUserType())) {
             return domainTree;
         }
+
+        Set<Long> roleIds = userRoles.stream().map(SysUserRole::getRoleId).collect(Collectors.toSet());
 
         List<SysRoleMenu> roleMenus = sysRoleMenuMapper.selectList(
                 new LambdaQueryWrapper<SysRoleMenu>().in(SysRoleMenu::getRoleId, roleIds));

@@ -1,5 +1,6 @@
 package com.material.server.controller;
 
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.dto.DynamicSaveParam;
 import com.material.server.service.DynamicSaveService;
@@ -35,6 +36,7 @@ public class DynamicSaveController {
      * @return 新增返回自增主键，编辑返回原 id
      */
     @PostMapping("/save")
+    @RequirePerm("api:page-generator:update") // 任意表写入仅页面生成器可用（V2.1 §11 开发工具收敛）
     public Result<Long> save(@RequestBody DynamicSaveParam param,
                              @RequestHeader(value = "X-User-Name", required = false) String headerOperator) {
         // header 优先级低于 body.operator（表单页显式传的创建人信息更准确）
@@ -50,6 +52,7 @@ public class DynamicSaveController {
      * 按主键删除（表有 deleted 列走逻辑删除）
      */
     @DeleteMapping("/delete")
+    @RequirePerm("api:page-generator:delete")
     public Result<Void> delete(@RequestParam String table,
                                @RequestParam Long id,
                                @RequestHeader(value = "X-User-Name", required = false) String operator) {

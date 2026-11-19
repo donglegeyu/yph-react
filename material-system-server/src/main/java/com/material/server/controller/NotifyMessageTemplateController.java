@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.auth.UserContext;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.entity.NotifyMessageTemplate;
 import com.material.server.service.NotifyMessageTemplateService;
@@ -56,6 +57,7 @@ public class NotifyMessageTemplateController {
     }
 
     @PostMapping
+    @RequirePerm("api:notify-template:create")
     public Result<Long> create(@RequestBody NotifyMessageTemplate template) {
         if (template.getCode() == null || template.getCode().isEmpty()) {
             return Result.error("模板编码不能为空");
@@ -84,6 +86,7 @@ public class NotifyMessageTemplateController {
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:notify-template:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody NotifyMessageTemplate template) {
         if (template.getCode() != null && !template.getCode().isEmpty()) {
             long exists = templateService.lambdaQuery()
@@ -101,6 +104,7 @@ public class NotifyMessageTemplateController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:notify-template:delete")
     public Result<Void> delete(@PathVariable Long id) {
         templateService.removeById(id);
         return Result.success();

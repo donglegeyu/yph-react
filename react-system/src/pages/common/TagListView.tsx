@@ -14,6 +14,7 @@ import {
 import { API_ENDPOINTS } from '@/constants/api'
 import { useListData, useDateFormat } from '@/hooks'
 import { useColumnSettings } from '@/hooks/useColumnSettings'
+import { usePagePerms } from '@/hooks/usePagePerms'
 
 const statusColorMap: Record<string, string> = {
   enabled: 'success',
@@ -64,6 +65,9 @@ const defaultColumnFields: ColumnField[] = [
 ]
 
 export default function TagListView() {
+  // 导出按钮权限派生（V2.1 §10）：api:{menuKey}:export，无菜单 key 时保持可见
+  const { canAction } = usePagePerms()
+
   const { formatDateTime } = useDateFormat()
 
   const { loading, dataSource, pagination, filterParams, setFilterParams, fetchData, refresh } = useListData({
@@ -134,22 +138,24 @@ export default function TagListView() {
       <CompanyButton type="primary" onClick={() => CompanyMessage.info('新增功能开发中')}>
         新增
       </CompanyButton>
-      <CompanyDropdown
-        popupRender={() => (
-          <Menu
-            onClick={handleExportMenuClick}
-            items={[
-              { key: 'export-all', label: '导出全部' },
-              { key: 'export-selected', label: '导出选中' },
-            ]}
-          />
-        )}
-      >
-        <CompanyButton style={{ display: 'inline-flex', alignItems: 'center' }}>
-          导出
-          <SvgIcon href="down" size={16} style={{ marginLeft: 4 }} />
-        </CompanyButton>
-      </CompanyDropdown>
+      {canAction('export') && (
+        <CompanyDropdown
+          popupRender={() => (
+            <Menu
+              onClick={handleExportMenuClick}
+              items={[
+                { key: 'export-all', label: '导出全部' },
+                { key: 'export-selected', label: '导出选中' },
+              ]}
+            />
+          )}
+        >
+          <CompanyButton style={{ display: 'inline-flex', alignItems: 'center' }}>
+            导出
+            <SvgIcon href="down" size={16} style={{ marginLeft: 4 }} />
+          </CompanyButton>
+        </CompanyDropdown>
+      )}
     </Space>
   )
 

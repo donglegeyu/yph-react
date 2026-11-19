@@ -3,6 +3,7 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.common.PageResult;
+import com.material.server.annotation.RequirePerm;
 import com.material.server.common.Result;
 import com.material.server.dto.CraftsmanApplicationCreateDTO;
 import com.material.server.entity.CraftsmanApplication;
@@ -88,30 +89,35 @@ public class CraftsmanApplicationController {
     }
 
     @PostMapping
+    @RequirePerm("api:craftsman-application:create")
     public Result<Long> create(@RequestBody CraftsmanApplicationCreateDTO dto) {
         CraftsmanApplicationVO vo = craftsmanApplicationService.createApplication(dto);
         return Result.success(vo.getId());
     }
 
     @PutMapping("/{id}")
+    @RequirePerm("api:craftsman-application:update")
     public Result<Void> update(@PathVariable Long id, @RequestBody CraftsmanApplicationCreateDTO dto) {
         craftsmanApplicationService.updateApplication(id, dto);
         return Result.success();
     }
 
     @PutMapping("/{id}/submit")
+    @RequirePerm("api:craftsman-application:update")
     public Result<Void> submit(@PathVariable Long id) {
         craftsmanApplicationService.submit(id);
         return Result.success();
     }
 
     @PutMapping("/{id}/revoke")
+    @RequirePerm("api:craftsman-application:update")
     public Result<Void> revoke(@PathVariable Long id) {
         craftsmanApplicationService.revoke(id);
         return Result.success();
     }
 
     @DeleteMapping("/{id}")
+    @RequirePerm("api:craftsman-application:delete")
     public Result<Void> delete(@PathVariable Long id) {
         craftsmanApplicationService.delete(id);
         return Result.success();

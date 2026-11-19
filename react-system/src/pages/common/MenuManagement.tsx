@@ -44,6 +44,7 @@ interface MenuTreeItem {
   parentId: number | null
   sort?: number
   menuType?: string
+  menuCategory?: string
   children?: MenuTreeItem[]
 }
 
@@ -57,6 +58,7 @@ interface FlatMenuItem {
   parentId: number | null
   sort?: number
   menuType: string
+  isButton: boolean
   level: number
   hasChildren: boolean
   show: boolean
@@ -129,13 +131,15 @@ function flattenTree(
     const { children, ...rest } = item
     const hasChildren = !!(children && children.length)
     const shouldShow = parentExpanded
+    const isButton = rest.menuCategory === 'F'
     const flat: FlatMenuItem = {
       ...rest,
       level,
       hasChildren,
       show: shouldShow,
-      menuType: rest.menuType || getMenuType(rest.key),
-      levelText: getLevelText(level),
+      isButton,
+      menuType: isButton ? '按钮' : (rest.menuType || getMenuType(rest.key)),
+      levelText: isButton ? '--' : getLevelText(level),
     }
     result.push(flat)
     if (children?.length) {
@@ -152,7 +156,8 @@ function filterTree(data: MenuTreeItem[], params: MenuFilterParams): MenuTreeIte
   const result: MenuTreeItem[] = []
   for (const item of data) {
     const labelMatch = !params.label || item.label?.includes(params.label)
-    const typeMatch = !params.menuType || item.menuType === params.menuType
+    const itemMenuType = item.menuCategory === 'F' ? '按钮' : (item.menuType || getMenuType(item.key))
+    const typeMatch = !params.menuType || itemMenuType === params.menuType
     const statusMatch = params.status === undefined || params.status === null || params.status === '' || item.status === Number(params.status)
     const pathMatch = !params.path || item.path?.includes(params.path)
     const keyMatch = !params.key || item.key?.includes(params.key)
@@ -198,9 +203,12 @@ const menuTypeOptions = [
   { label: '系统菜单-下', value: '系统菜单-下' },
 ]
 
+// 筛选用（含按钮类型），编辑弹窗仍用 menuTypeOptions（按钮类型由 menu_category 决定，不可手动选）
+const filterMenuTypeOptions = [...menuTypeOptions, { label: '按钮', value: '按钮' }]
+
 const filterItems: FilterItem[] = [
   { key: 'label', label: '菜单名称', type: 'input' },
-  { key: 'menuType', label: '菜单类型', type: 'select', options: menuTypeOptions },
+  { key: 'menuType', label: '菜单类型', type: 'select', options: filterMenuTypeOptions },
   { key: 'status', label: '状态', type: 'select', options: [{ label: '启用', value: 1 }, { label: '禁用', value: 0 }] },
   { key: 'path', label: '路径', type: 'input' },
   { key: 'key', label: 'Key', type: 'input' },
@@ -349,7 +357,8 @@ export default function MenuManagement() {
       sort: record.sort || 0,
       status: record.status,
       parentId: record.parentId ? String(record.parentId) : null,
-      menuType: record.menuType,
+      // F 型按钮记录的 menuType 是显示值「按钮」，回填原始类型避免误写库
+      menuType: record.isButton ? (record.menuType === '按钮' ? getMenuType(record.key) : record.menuType) : record.menuType,
     })
     setModalVisible(true)
   }, [])
