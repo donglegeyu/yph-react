@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Select, Card, Descriptions, Tag, Space, Tree, Empty, Spin, Tabs, Alert, Row, Col } from 'antd'
+import { Select, Card, Descriptions, Tag, Space, Tree, Empty, Spin, Tabs, Alert, Row, Col, Table } from 'antd'
 import type { TreeDataNode } from 'antd'
 import { CompanyButton, CompanyTag } from '@donglegeyu/company-ui'
 import { API_ENDPOINTS } from '@/constants/api'
@@ -10,6 +10,7 @@ interface UserOption {
   username: string
   nickname: string
   realName?: string
+  deptId?: number
 }
 
 interface RoleBrief {
@@ -313,6 +314,263 @@ function DiagnosePanel({ userList }: { userList: UserOption[] }) {
   )
 }
 
+// ==================== 数据预演（P2 批次 4：行条件注入模拟器） ====================
+
+interface DataPreviewVO {
+  userId: number
+  deptId?: number
+  domainId?: number
+  tableName: string
+  platformPass: boolean
+  dataScope: number
+  roles: { id: number; code: string; name: string; source: string }[]
+  matchedRules: {
+    id: number
+    roleId: number
+    tier?: string
+    effect: string
+    objectType: string
+    objectValue?: string
+    conditions?: string
+  }[]
+  condition: string | null
+  totalRows: number
+  visibleRows: number
+  notes: string[]
+}
+
+const DATA_SCOPE_LABEL: Record<number, string> = {
+  1: '全部',
+  2: '自定义',
+  3: '本部门',
+  4: '本部门及以下',
+  5: '仅本人',
+}
+
+const DATA_SCOPE_COLOR: Record<number, string> = {
+  1: 'red', 2: 'gold', 3: 'green', 4: 'cyan', 5: 'default',
+}
+
+const PREVIEW_TABLE_OPTIONS = [
+  { label: 'material_application（材料申请）', value: 'material_application' },
+  { label: 'construction_application（施工申请）', value: 'construction_application' },
+]
+
+function DataPreviewPanel({ userList }: { userList: UserOption[] }) {
+  const [pvUserId, setPvUserId] = useState<number | undefined>()
+  const [pvDomainId, setPvDomainId] = useState<number | undefined>()
+  const [pvTable, setPvTable] = useState('material_application')
+  const [pvLoading, setPvLoading] = useState(false)
+  const [pvData, setPvData] = useState<DataPreviewVO | null>(null)
+  const [domains, setDomains] = useState<DomainItem[]>([])
+
+  useEffect(() => {
+    const fetchDomains = async () => {
+      try {
+        const res = await fetch(`${API_ENDPOINTS.DOMAINS}?size=500`)
+        const json = await res.json()
+        if (json.code === 200) {
+          setDomains(json.data?.records || json.data || [])
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    fetchDomains()
+  }, [])
+
+  const runPreview = useCallback(async () => {
+    if (!pvUserId) return
+    setPvLoading(true)
+    try {
+      const deptId = userList.find((u) => u.id === pvUserId)?.deptId
+      const params = new URLSearchParams()
+      params.set('userId', String(pvUserId))
+      if (deptId) params.set('deptId', String(deptId))
+      if (pvDomainId) params.set('domainId', String(pvDomainId))
+      params.set('table', pvTable)
+      const res = await fetch(`${API_ENDPOINTS.DATA_PERMISSION_PREVIEW}?${params.toString()}`)
+      const json = await res.json()
+      setPvData(json.code === 200 ? json.data : null)
+    } catch {
+      setPvData(null)
+    } finally {
+      setPvLoading(false)
+    }
+  }, [pvUserId, pvDomainId, pvTable, userList])
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card size="small">
+        <Space wrap>
+          <span>选择用户：</span>
+          <Select
+            showSearch
+            style={{ width: 280 }}
+            placeholder="请选择用户"
+            value={pvUserId}
+            onChange={setPvUserId}
+            optionFilterProp="label"
+            options={userList.map((u) => ({
+              label: `${u.username}${u.realName ? `（${u.realName}）` : ''}`,
+              value: u.id,
+            }))}
+          />
+          <span>模拟域：</span>
+          <Select
+            showSearch
+            allowClear
+            style={{ width: 240 }}
+            placeholder="（无域上下文，不启用域边界）"
+            value={pvDomainId}
+            onChange={setPvDomainId}
+            optionFilterProp="label"
+            options={domains.map((d) => ({ label: d.domainName, value: d.id }))}
+          />
+          <span>目标表：</span>
+          <Select
+            style={{ width: 300 }}
+            value={pvTable}
+            onChange={setPvTable}
+            options={PREVIEW_TABLE_OPTIONS}
+          />
+          <CompanyButton
+            type="primary"
+            onClick={runPreview}
+            disabled={!pvUserId || pvLoading}
+            loading={pvLoading}
+          >
+            预演
+          </CompanyButton>
+        </Space>
+      </Card>
+
+      {!pvData && !pvLoading && (
+        <Card>
+          <Empty description="选择用户与目标表后点击「预演」，模拟该用户在对应表上的行级数据权限" />
+        </Card>
+      )}
+
+      {pvData && (
+        <>
+          <Card title="行条件模拟结果" size="small">
+            <Descriptions column={3} size="small">
+              <Descriptions.Item label="data_scope">
+                {pvData.platformPass ? (
+                  <Tag color="red">PLATFORM 直通</Tag>
+                ) : (
+                  <Tag color={DATA_SCOPE_COLOR[pvData.dataScope]}>
+                    {pvData.dataScope}（{DATA_SCOPE_LABEL[pvData.dataScope]}）
+                  </Tag>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="模拟域">
+                {pvData.domainId
+                  ? `${domains.find((d) => d.id === pvData.domainId)?.domainName || pvData.domainId}（域边界生效）`
+                  : '无域上下文'}
+              </Descriptions.Item>
+              <Descriptions.Item label="角色解析">
+                <Space size={[4, 4]} wrap>
+                  {pvData.roles.length === 0
+                    ? <span style={{ color: 'rgba(0,0,0,0.45)' }}>无角色（按仅本人处理）</span>
+                    : pvData.roles.map((r) => (
+                      <Tag key={r.id} color={r.source === 'direct' ? 'blue' : 'purple'}>
+                        {r.name}
+                        {r.source === 'dept_grant' && '（部门挂）'}
+                      </Tag>
+                    ))}
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="总行数（未删除）">{pvData.totalRows}</Descriptions.Item>
+              <Descriptions.Item label="该用户可见">{pvData.visibleRows}</Descriptions.Item>
+              <Descriptions.Item label="不可见">{pvData.totalRows - pvData.visibleRows}</Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          <Card title={`注入条件（${pvData.tableName}）`} size="small">
+            {pvData.condition ? (
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 12,
+                  background: 'rgba(0,0,0,0.04)',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
+                }}
+              >
+                WHERE {pvData.condition}
+              </pre>
+            ) : (
+              <span style={{ color: 'rgba(0,0,0,0.45)' }}>未注入行条件：该用户对此表全量可见</span>
+            )}
+          </Card>
+
+          <Card title="命中例外规则（sys_data_rule）" size="small">
+            {pvData.matchedRules.length === 0 ? (
+              <span style={{ color: 'rgba(0,0,0,0.45)' }}>无</span>
+            ) : (
+              <Table
+                size="small"
+                rowKey="id"
+                pagination={false}
+                dataSource={pvData.matchedRules}
+                columns={[
+                  { title: 'ID', dataIndex: 'id', width: 60 },
+                  {
+                    title: '效果',
+                    dataIndex: 'effect',
+                    width: 90,
+                    render: (v: string) => (
+                      <Tag color={v === 'ALLOW' ? 'green' : 'red'}>{v}</Tag>
+                    ),
+                  },
+                  {
+                    title: '层级',
+                    dataIndex: 'tier',
+                    width: 90,
+                    render: (v?: string) => v || '--',
+                  },
+                  {
+                    title: '目标',
+                    width: 220,
+                    render: (_: unknown, r) =>
+                      r.objectType === 'ALL' ? '全部表' : `${r.objectType}:${r.objectValue}`,
+                  },
+                  {
+                    title: '条件（JSON）',
+                    dataIndex: 'conditions',
+                    render: (v?: string) => (
+                      <code style={{ fontSize: 12 }}>{v || '--'}</code>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </Card>
+
+          {pvData.notes.length > 0 && (
+            <Alert
+              type="info"
+              showIcon
+              message="预演说明"
+              description={
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {pvData.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              }
+            />
+          )}
+        </>
+      )}
+    </Space>
+  )
+}
+
 function DetailPanel({
   menuTitle,
   userList,
@@ -560,6 +818,11 @@ export default function PermissionQuery() {
       key: 'diagnose',
       label: '差异诊断（为什么看不到）',
       children: <DiagnosePanel userList={userList} />,
+    },
+    {
+      key: 'data-preview',
+      label: '数据预演（行权限模拟）',
+      children: <DataPreviewPanel userList={userList} />,
     },
   ]
 

@@ -82,6 +82,7 @@ export const API_ENDPOINTS = {
 
   // 授权主体泛化（部门挂角色，V2.1 §4.3）
   SYS_GRANTS: `${API_BASE}/sys-grants`,
+  DATA_PERMISSION_PREVIEW: `${API_BASE}/data-permission/preview`,
 
   // 后端数据管理（只读查看表结构与表间关系）
   DB_META_SUMMARY: `${API_BASE}/sys/db-meta/summary`,

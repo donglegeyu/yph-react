@@ -27,7 +27,7 @@ import java.util.Set;
 public class DataRowPermissionHandler implements MultiDataPermissionHandler {
 
     /** P2 首批行条件注入白名单（小写表名） */
-    private static final Set<String> INJECTED_TABLES = Set.of("material_application", "construction_application");
+    public static final Set<String> INJECTED_TABLES = Set.of("material_application", "construction_application");
 
     private final ObjectProvider<DataScopeService> dataScopeServiceProvider;
 
