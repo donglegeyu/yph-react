@@ -30,6 +30,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private static final List<String> WHITELIST = List.of(
             "/api/auth/login",
+            "/api/internal/**",
             "/uploads/**",
             "/error",
             "/v3/api-docs/**",
