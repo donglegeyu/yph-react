@@ -26,6 +26,15 @@
 - 行条件注入对 NULL 归属列**跳过该条件**（保持存量可见性零影响）
 - 新增数据由 MetaObjectHandler 自动填充归属列，渐进启用域边界/部门/本人过滤
 
+### 例外规则语义（批次 4 补充）
+
+- sys_data_rule.effect=ALLOW 放宽：最终条件 OR 规则条件（给规则命中的行开例外）
+- sys_data_rule.effect=DENY 收紧：最终条件 AND 空值安全否定
+- **DENY 否定必须写 `(col IS NULL OR col != v)`，不能写 `NOT (col = v)`**——SQL 三值逻辑下
+  NOT UNKNOWN = UNKNOWN，会把归属列 NULL 的未归属行误杀（详见 memory/errors/sql-null-logic-not-trap.md）
+- conditions JSON 支持键：domain_id_in / dept_id_in（数组）、create_by_eq（数值），多键 AND
+- 组合顺序：域边界 AND MAIN 层 data_scope，然后 ALLOW（OR）/ DENY（AND）叠加
+
 ## 关联
 
 - 方案文档 §14 决策 D10（sys_data_permission 空表 DROP）、D13（缺列跳过域边界）
