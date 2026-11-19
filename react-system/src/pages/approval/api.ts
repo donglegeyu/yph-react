@@ -153,6 +153,11 @@ export async function fetchTodo(params: {
   size: number
   keyword?: string
   applicantName?: string
+  processName?: string
+  title?: string
+  taskName?: string
+  createTimeFrom?: string
+  createTimeTo?: string
 }) {
   return get<PageData<TaskItem>>(`${BASE}/tasks/todo`, params)
 }
@@ -169,7 +174,18 @@ export async function rejectTask(taskId: string, comment: string) {
   return post<null>(`${BASE}/tasks/${taskId}/reject`, { comment })
 }
 
-export async function fetchMine(params: { current: number; size: number; status?: string }) {
+export async function fetchMine(params: {
+  current: number
+  size: number
+  status?: string
+  processName?: string
+  title?: string
+  businessNo?: string
+  startTimeFrom?: string
+  startTimeTo?: string
+  endTimeFrom?: string
+  endTimeTo?: string
+}) {
   return get<PageData<InstanceItem>>(`${BASE}/instances/mine`, params)
 }
 

@@ -39,9 +39,14 @@ import { API_ENDPOINTS } from '@/constants/api'
 /** 顶部搜索框对应字段：按任务名称/标题模糊匹配 */
 const SEARCH_KEY = 'keyword'
 
-/** 高级筛选抽屉字段：申请人 */
+/** 高级筛选抽屉字段：与列表字段一一对应（时间区间用 起/止 两个 date 字段实现） */
 const filterFields = [
+  { key: 'processName', label: '流程', type: 'input' as const },
+  { key: 'title', label: '申请标题', type: 'input' as const },
+  { key: 'taskName', label: '当前节点', type: 'input' as const },
   { key: 'applicantName', label: '申请人', type: 'input' as const },
+  { key: 'createTimeFrom', label: '发起时间起', type: 'date' as const },
+  { key: 'createTimeTo', label: '发起时间止', type: 'date' as const },
 ]
 
 interface TaskRecord extends TaskItem, Record<string, unknown> {}
@@ -138,13 +143,17 @@ export function ApprovalTodo() {
 
   const fetchData = useCallback(
     async (params: Record<string, unknown>): Promise<PageResponse<TaskRecord>> => {
-      const keyword = String(params.keyword ?? '').trim()
-      const applicantName = String(params.applicantName ?? '').trim()
+      const str = (key: string) => String(params[key] ?? '').trim()
       const res = await fetchTodo({
         current: Number(params.pageNum ?? 1),
         size: Number(params.pageSize ?? 10),
-        keyword: keyword || undefined,
-        applicantName: applicantName || undefined,
+        keyword: str('keyword') || undefined,
+        applicantName: str('applicantName') || undefined,
+        processName: str('processName') || undefined,
+        title: str('title') || undefined,
+        taskName: str('taskName') || undefined,
+        createTimeFrom: str('createTimeFrom') || undefined,
+        createTimeTo: str('createTimeTo') || undefined,
       })
       if (res.code !== 200 || !res.data) {
         CompanyMessage.error(res.message || '待办任务加载失败')

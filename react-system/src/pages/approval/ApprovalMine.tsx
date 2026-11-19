@@ -25,11 +25,11 @@ const fields: FieldDefinition[] = [
       { label: '已撤回', value: 'withdrawn' },
     ],
   },
-  { key: 'processName', label: '流程', type: 'item', width: 140, hideInFilter: true },
-  { key: 'title', label: '申请标题', type: 'item', hideInFilter: true },
-  { key: 'businessNo', label: '业务单号', type: 'item', width: 180, hideInFilter: true },
-  { key: 'startTime', label: '发起时间', type: 'item', width: 180, hideInFilter: true },
-  { key: 'endTime', label: '结束时间', type: 'item', width: 180, hideInFilter: true },
+  { key: 'processName', label: '流程', type: 'input', width: 140 },
+  { key: 'title', label: '申请标题', type: 'input' },
+  { key: 'businessNo', label: '业务单号', type: 'input', width: 180 },
+  { key: 'startTime', label: '发起时间', type: 'daterange', width: 180 },
+  { key: 'endTime', label: '结束时间', type: 'daterange', width: 180 },
   { key: 'action', label: '操作', type: 'item', width: 170, fixed: 'right', hideInFilter: true },
 ]
 
@@ -55,6 +55,17 @@ export default function ApprovalMine() {
   const [size, setSize] = useState(10)
   const [status, setStatus] = useState('')
 
+  /** 筛选状态：onSearch/onReset 驱动，effect 依赖变化即重新拉取 */
+  const [filters, setFilters] = useState<{
+    processName?: string
+    title?: string
+    businessNo?: string
+    startTimeFrom?: string
+    startTimeTo?: string
+    endTimeFrom?: string
+    endTimeTo?: string
+  }>({})
+
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -63,7 +74,7 @@ export default function ApprovalMine() {
     let ignore = false
     async function run() {
       try {
-        const res = await fetchMine({ current, size, status: status || undefined })
+        const res = await fetchMine({ current, size, status: status || undefined, ...filters })
         if (ignore) return
         if (res.code === 200 && res.data) {
           setRecords(res.data.records)
@@ -81,7 +92,7 @@ export default function ApprovalMine() {
     return () => {
       ignore = true
     }
-  }, [current, size, status, refreshKey])
+  }, [current, size, status, filters, refreshKey])
 
   /** 事件路径刷新：亮 loading 并触发 effect 重新拉取 */
   const reload = useCallback(() => {
@@ -140,11 +151,23 @@ export default function ApprovalMine() {
           setLoading(true)
           setCurrent(1)
           setStatus((data.status as string) || '')
+          const startRange = data.startTime as string[] | undefined
+          const endRange = data.endTime as string[] | undefined
+          setFilters({
+            processName: (data.processName as string) || undefined,
+            title: (data.title as string) || undefined,
+            businessNo: (data.businessNo as string) || undefined,
+            startTimeFrom: startRange?.[0],
+            startTimeTo: startRange?.[1],
+            endTimeFrom: endRange?.[0],
+            endTimeTo: endRange?.[1],
+          })
         }}
         onReset={() => {
           setLoading(true)
           setCurrent(1)
           setStatus('')
+          setFilters({})
         }}
         onRefresh={() => reload()}
         bodyCell={(column, record) => {
