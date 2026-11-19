@@ -90,6 +90,15 @@ interface RoleItem {
   roleCode: string
 }
 
+/** 部门挂角色记录（sys_grant，V2.1 §4.3） */
+interface GrantRoleItem {
+  id: number
+  roleId: number
+  roleName: string
+  enabled: boolean
+  remark: string
+}
+
 /** 后端嵌套部门树 → 左树扁平节点（parent 指向父节点 key，组件内部按此组装层级） */
 function flattenDepts(depts: DeptItem[], parent?: string, out: TreeTableNode[] = []): TreeTableNode[] {
   depts.forEach((d) => {
@@ -126,6 +135,16 @@ function collectSubtreeIds(depts: DeptItem[], rootId: number, acc: number[] = []
     }
   })
   return acc
+}
+
+/** 按 id 在部门树中查找节点 */
+function findDeptById(depts: DeptItem[], id: number): DeptItem | undefined {
+  for (const n of depts) {
+    if (n.id === id) return n
+    const hit = n.children ? findDeptById(n.children, id) : undefined
+    if (hit) return hit
+  }
+  return undefined
 }
 
 const filterFields: StatisticsFilterField[] = [
@@ -229,6 +248,16 @@ export default function UserManagement() {
   const [deptParentId, setDeptParentId] = useState<number | undefined>(undefined)
   const [deptForm] = Form.useForm<DeptFormValues>()
 
+  // 左树选中部门 key（state 版本供「部门挂角色」按钮可用性判断）
+  const [selectedDeptKey, setSelectedDeptKey] = useState<string>(ROOT_KEY)
+
+  // 部门挂角色（sys_grant 泛化授权）
+  const [grantVisible, setGrantVisible] = useState(false)
+  const [grantLoading, setGrantLoading] = useState(false)
+  const [grantDept, setGrantDept] = useState<DeptItem | null>(null)
+  const [grantedRoles, setGrantedRoles] = useState<GrantRoleItem[]>([])
+  const [grantRoleId, setGrantRoleId] = useState<number | undefined>(undefined)
+
   const navigate = useNavigate()
 
   /** 加载部门树（左树 + 表单下拉共用） */
@@ -291,6 +320,7 @@ export default function UserManagement() {
 
   const handleTreeSelect = useCallback((key: string) => {
     selectedDeptRef.current = key || ROOT_KEY
+    setSelectedDeptKey(key || ROOT_KEY)
   }, [])
 
   // ---------- 用户表单 ----------
@@ -515,6 +545,98 @@ export default function UserManagement() {
     }
   }, [deptForm, deptEditing, loadDeptTree])
 
+  // ---------- 部门挂角色（sys_grant 泛化授权，V2.1 §4.3） ----------
+
+  const loadGrantedRoles = useCallback(async (deptId: number) => {
+    setGrantLoading(true)
+    try {
+      const res = await fetch(`${API_ENDPOINTS.SYS_GRANTS}/DEPT/${deptId}/roles`)
+      const json = await res.json()
+      if (json.code === 200) {
+        setGrantedRoles(json.data || [])
+      } else {
+        CompanyMessage.error(json.message || '加载部门角色失败')
+      }
+    } catch {
+      CompanyMessage.error('加载部门角色失败')
+    } finally {
+      setGrantLoading(false)
+    }
+  }, [])
+
+  const openGrantModal = useCallback(() => {
+    const deptKey = selectedDeptRef.current
+    if (!deptKey || deptKey === ROOT_KEY) {
+      CompanyMessage.warning('请先在左侧选择部门')
+      return
+    }
+    const dept = findDeptById(deptTree, Number(deptKey))
+    if (!dept) {
+      CompanyMessage.warning('请先在左侧选择部门')
+      return
+    }
+    setGrantDept(dept)
+    setGrantRoleId(undefined)
+    setGrantedRoles([])
+    setGrantVisible(true)
+    loadGrantedRoles(dept.id)
+  }, [deptTree, loadGrantedRoles])
+
+  const handleGrantAdd = useCallback(async () => {
+    if (!grantDept || !grantRoleId) return
+    setGrantLoading(true)
+    try {
+      const res = await fetch(API_ENDPOINTS.SYS_GRANTS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          principalType: 'DEPT',
+          principalId: grantDept.id,
+          roleId: grantRoleId,
+          enabled: 1,
+        }),
+      })
+      const json = await res.json()
+      if (json.code === 200) {
+        CompanyMessage.success('挂载成功，该部门用户权限已即时生效')
+        setGrantRoleId(undefined)
+        loadGrantedRoles(grantDept.id)
+      } else {
+        CompanyMessage.error(json.message || '挂载失败')
+      }
+    } catch {
+      CompanyMessage.error('挂载失败，请稍后重试')
+    } finally {
+      setGrantLoading(false)
+    }
+  }, [grantDept, grantRoleId, loadGrantedRoles])
+
+  const handleGrantRemove = useCallback(
+    (id: number) => {
+      CompanyModal.confirm({
+        title: '移除挂载角色',
+        content: '该部门下所有用户将失去此角色的权限，确认移除吗？',
+        okText: '移除',
+        okButtonProps: { danger: true },
+        onOk: async () => {
+          try {
+            const res = await fetch(`${API_ENDPOINTS.SYS_GRANTS}/${id}`, { method: 'DELETE' })
+            const json = await res.json()
+            if (json.code === 200) {
+              CompanyMessage.success('移除成功')
+              if (grantDept) loadGrantedRoles(grantDept.id)
+            } else {
+              CompanyMessage.error(json.message || '移除失败')
+            }
+          } catch {
+            CompanyMessage.error('移除失败，请稍后重试')
+          }
+        },
+      })
+    },
+    [grantDept, loadGrantedRoles],
+  )
+
   // ---------- 左树数据 ----------
 
   const treeData = flattenDepts(deptTree)
@@ -539,9 +661,14 @@ export default function UserManagement() {
         treeAddText="新增部门"
         treeWidth={260}
         toolbarRightExtra={
-          <CompanyButton type="primary" onClick={openCreate}>
-            新增用户
-          </CompanyButton>
+          <Space>
+            <CompanyButton disabled={selectedDeptKey === ROOT_KEY} onClick={openGrantModal}>
+              部门挂角色
+            </CompanyButton>
+            <CompanyButton type="primary" onClick={openCreate}>
+              新增用户
+            </CompanyButton>
+          </Space>
         }
         searchKey="username"
         searchPlaceholder="搜索用户名"
@@ -775,6 +902,63 @@ export default function UserManagement() {
             </div>
           </Space>
         )}
+      </CompanyModal>
+
+      <CompanyModal
+        title={grantDept ? `部门挂角色 — ${grantDept.deptName}` : '部门挂角色'}
+        open={grantVisible}
+        onCancel={() => setGrantVisible(false)}
+        footer={null}
+        destroyOnHidden
+      >
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <Select
+            style={{ flex: 1 }}
+            value={grantRoleId}
+            onChange={(v) => setGrantRoleId(v)}
+            placeholder="请选择要挂载的角色"
+            options={roleList.map((r) => ({ label: r.roleName, value: r.id }))}
+            allowClear
+          />
+          <CompanyButton
+            type="primary"
+            loading={grantLoading}
+            disabled={!grantRoleId}
+            onClick={handleGrantAdd}
+          >
+            添加
+          </CompanyButton>
+        </div>
+        {grantedRoles.length === 0 ? (
+          <div style={{ color: 'rgba(0,0,0,0.45)', padding: '8px 0' }}>该部门暂未挂载角色</div>
+        ) : (
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            {grantedRoles.map((g) => (
+              <div
+                key={g.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '6px 8px',
+                  border: '1px solid rgba(0,0,0,0.08)',
+                  borderRadius: 6,
+                }}
+              >
+                <Space size={8}>
+                  <CompanyTag color={g.enabled ? 'processing' : 'default'}>{g.roleName}</CompanyTag>
+                  {!g.enabled && <span style={{ color: 'rgba(0,0,0,0.45)' }}>已停用</span>}
+                </Space>
+                <CompanyButton size="small" onClick={() => handleGrantRemove(g.id)}>
+                  移除
+                </CompanyButton>
+              </div>
+            ))}
+          </Space>
+        )}
+        <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginTop: 12 }}>
+          挂载的角色自动授予该部门全部用户（含后续加入的用户），移除后立即失效
+        </div>
       </CompanyModal>
     </>
   )

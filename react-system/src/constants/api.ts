@@ -80,6 +80,9 @@ export const API_ENDPOINTS = {
   // 角色管理
   SYS_ROLES: `${API_BASE}/sys/roles`,
 
+  // 授权主体泛化（部门挂角色，V2.1 §4.3）
+  SYS_GRANTS: `${API_BASE}/sys-grants`,
+
   // 后端数据管理（只读查看表结构与表间关系）
   DB_META_SUMMARY: `${API_BASE}/sys/db-meta/summary`,
   DB_META_TABLES: `${API_BASE}/sys/db-meta/tables`,

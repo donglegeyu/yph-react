@@ -1,11 +1,13 @@
 package com.material.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.material.server.entity.SysGrant;
 import com.material.server.entity.SysPermission;
 import com.material.server.entity.SysRoleMenu;
 import com.material.server.entity.SysRolePermission;
 import com.material.server.entity.SysUser;
 import com.material.server.entity.SysUserRole;
+import com.material.server.mapper.SysGrantMapper;
 import com.material.server.mapper.SysPermissionMapper;
 import com.material.server.mapper.SysRoleMenuMapper;
 import com.material.server.mapper.SysRolePermissionMapper;
@@ -46,6 +48,7 @@ public class PermissionServiceImpl implements PermissionService {
     private final SysRoleMenuMapper sysRoleMenuMapper;
     private final SysRolePermissionMapper sysRolePermissionMapper;
     private final SysPermissionMapper sysPermissionMapper;
+    private final SysGrantMapper sysGrantMapper;
 
     private final Map<Long, CacheEntry> cache = new ConcurrentHashMap<>();
 
@@ -78,13 +81,25 @@ public class PermissionServiceImpl implements PermissionService {
             return Set.of("*");
         }
 
-        // 用户 → 角色
+        // 用户 → 角色：sys_user_role 直挂 ∪ sys_grant 部门挂角色（V2.1 §4.3 泛化授权）
         LambdaQueryWrapper<SysUserRole> urQuery = new LambdaQueryWrapper<>();
         urQuery.eq(SysUserRole::getUserId, userId);
         List<Long> roleIds = sysUserRoleMapper.selectList(urQuery).stream()
                 .map(SysUserRole::getRoleId)
                 .distinct()
                 .collect(Collectors.toList());
+        // 部门挂角色：principal_type=DEPT 且 principal_id=用户部门 且 enabled=1，随组织调整自动继承
+        if (user.getDeptId() != null) {
+            LambdaQueryWrapper<SysGrant> grantQuery = new LambdaQueryWrapper<>();
+            grantQuery.eq(SysGrant::getPrincipalType, "DEPT")
+                    .eq(SysGrant::getPrincipalId, user.getDeptId())
+                    .eq(SysGrant::getEnabled, 1);
+            sysGrantMapper.selectList(grantQuery).forEach(g -> {
+                if (!roleIds.contains(g.getRoleId())) {
+                    roleIds.add(g.getRoleId());
+                }
+            });
+        }
         if (roleIds.isEmpty()) {
             return Collections.emptySet();
         }

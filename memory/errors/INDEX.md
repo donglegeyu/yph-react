@@ -20,3 +20,5 @@
 | Flyway 建表 collation 不一致 | 新建表未显式 COLLATE 用了 MySQL8 默认值，跨表 join 报 Illegal mix of collations | [flyway-table-collation-mismatch.md](./flyway-table-collation-mismatch.md) |
 | 菜单图标空白 | nav_menu.icon 名不在 MENU_ICON_MAP 映射表，sprite 无对应 symbol；已收敛为共享 menuIconMap.ts | [menu-icon-blank.md](./menu-icon-blank.md) |
 | 模板按钮位置 3 次返工 | StatisticsListPage/TreeTableTemplate 新增按钮槽位 skill 指引与 demo 相反；已修 skill（头部速查表）+ llms*.txt；正确答案：新增 → toolbarRightExtra（列设置图标左侧） | [template-toolbar-button-position.md](./template-toolbar-button-position.md) |
+| Flyway 建表双主键 1068 | 内联 `id ... PRIMARY KEY` 与表级 `PRIMARY KEY (id)` 不能同时存在；修复=改脚本+删 success=0 记录+重建镜像 | [flyway-dual-primary-key.md](./flyway-dual-primary-key.md) |
+| 新建 Mapper 漏 @Mapper | 本项目无 @MapperScan，每个 Mapper 必须单独标 @Mapper；漏标=编译成功但启动失败重启循环（No qualifying bean） | [mapper-missing-annotation.md](./mapper-missing-annotation.md) |
