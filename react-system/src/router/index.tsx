@@ -85,6 +85,7 @@ const DynamicFormPage = lazy(() => import('@/pages/common/DynamicFormPage'))
 
 const ApprovalTodo = lazy(() => import('@/pages/approval/ApprovalTodo').then((m) => ({ default: m.ApprovalTodo })))
 const ApprovalMine = lazy(() => import('@/pages/approval/ApprovalMine'))
+const MyApply = lazy(() => import('@/pages/approval/MyApply'))
 const ApprovalDone = lazy(() => import('@/pages/approval/ApprovalDone'))
 const ApprovalCc = lazy(() => import('@/pages/approval/ApprovalCc'))
 const ApprovalStart = lazy(() => import('@/pages/approval/ApprovalStart'))
@@ -189,6 +190,7 @@ const routes: RouteObject[] = [
       { path: 'dynamic/form/:pageKey/:id', element: <DynamicFormPage /> },
       { path: 'approval/todo', element: <ApprovalTodo /> },
       { path: 'approval/mine', element: <ApprovalMine /> },
+      { path: 'approval/my-apply', element: <MyApply /> },
       { path: 'approval/done', element: <ApprovalDone /> },
       { path: 'approval/cc', element: <ApprovalCc /> },
       { path: 'approval/start', element: <ApprovalStart /> },

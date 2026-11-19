@@ -241,6 +241,8 @@ export default function UserManagement() {
   const [domainUserId, setDomainUserId] = useState<number | null>(null)
   const [allDomains, setAllDomains] = useState<Domain[]>([])
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
+  /** P3 临时授权：本次新增域的授权期限（undefined=永久；后端差量更新仅作用于新增/复活行） */
+  const [domainExpireDays, setDomainExpireDays] = useState<number | undefined>(undefined)
 
   const [deptModalVisible, setDeptModalVisible] = useState(false)
   const [deptSaving, setDeptSaving] = useState(false)
@@ -418,6 +420,7 @@ export default function UserManagement() {
   const openAssignDomains = useCallback(async (record: UserRecord) => {
     setDomainUserId(record.id)
     setSelectedDomainIds([])
+    setDomainExpireDays(undefined)
     setDomainVisible(true)
     const [domains, userDomains] = await Promise.all([
       fetchAllDomains(),
@@ -430,7 +433,7 @@ export default function UserManagement() {
   const handleAssignDomains = useCallback(async () => {
     if (domainUserId === null) return
     setDomainLoading(true)
-    const ok = await assignDomains(domainUserId, selectedDomainIds)
+    const ok = await assignDomains(domainUserId, selectedDomainIds, domainExpireDays)
     setDomainLoading(false)
     if (ok) {
       CompanyMessage.success('域分配已更新')
@@ -438,7 +441,7 @@ export default function UserManagement() {
     } else {
       CompanyMessage.error('分配失败，请稍后重试')
     }
-  }, [domainUserId, selectedDomainIds, assignDomains])
+  }, [domainUserId, selectedDomainIds, domainExpireDays, assignDomains])
 
   // ---------- 部门表单 ----------
 
@@ -789,22 +792,44 @@ export default function UserManagement() {
         {allDomains.length === 0 ? (
           <span style={{ color: 'rgba(0,0,0,0.45)' }}>暂无可分配的域</span>
         ) : (
-          <Checkbox.Group
-            value={selectedDomainIds}
-            onChange={(values) => setSelectedDomainIds(values as number[])}
-            style={{ width: '100%' }}
-          >
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {allDomains.map((domain) => (
-                <Checkbox key={domain.id} value={domain.id}>
-                  {domain.domainName}
-                  <span style={{ color: 'rgba(0,0,0,0.45)', marginLeft: 8 }}>
-                    ({domain.domainKey})
-                  </span>
-                </Checkbox>
-              ))}
-            </Space>
-          </Checkbox.Group>
+          <>
+            <Checkbox.Group
+              value={selectedDomainIds}
+              onChange={(values) => setSelectedDomainIds(values as number[])}
+              style={{ width: '100%' }}
+            >
+              <Space direction="vertical" style={{ width: '100%' }}>
+                {allDomains.map((domain) => (
+                  <Checkbox key={domain.id} value={domain.id}>
+                    {domain.domainName}
+                    <span style={{ color: 'rgba(0,0,0,0.45)', marginLeft: 8 }}>
+                      ({domain.domainKey})
+                    </span>
+                  </Checkbox>
+                ))}
+              </Space>
+            </Checkbox.Group>
+            <div style={{ marginTop: 16, borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: 12 }}>
+              <div style={{ marginBottom: 8 }}>新增域授权期限</div>
+              <Radio.Group
+                value={domainExpireDays ?? 'permanent'}
+                onChange={(e) =>
+                  setDomainExpireDays(e.target.value === 'permanent' ? undefined : e.target.value)
+                }
+              >
+                <Space direction="vertical">
+                  <Radio value="permanent">永久</Radio>
+                  <Radio value={1}>1 天（临时）</Radio>
+                  <Radio value={7}>7 天（临时）</Radio>
+                  <Radio value={15}>15 天（临时）</Radio>
+                  <Radio value={30}>30 天（临时）</Radio>
+                </Space>
+              </Radio.Group>
+              <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginTop: 8 }}>
+                期限仅对本次新增的域生效，已有授权保持不变；临时授权到期后次日自动回收。
+              </div>
+            </div>
+          </>
         )}
       </CompanyDrawer>
 

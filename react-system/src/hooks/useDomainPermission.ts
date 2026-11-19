@@ -123,12 +123,12 @@ export function useSysUsers() {
     }
   }, [])
 
-  const assignDomains = useCallback(async (userId: number, domainIds: number[]): Promise<boolean> => {
+  const assignDomains = useCallback(async (userId: number, domainIds: number[], expireDays?: number): Promise<boolean> => {
     try {
       const res = await fetch(`/api/sys/users/${userId}/domains`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domainIds }),
+        body: JSON.stringify(expireDays !== undefined ? { domainIds, expireDays } : { domainIds }),
       })
       const json = await res.json()
       return json.code === 200
