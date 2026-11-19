@@ -2,10 +2,14 @@
 
 export type NodeType = 'start' | 'approve' | 'cc' | 'condition' | 'end'
 
-export type AssigneeType = 'member' | 'role'
+/** 审批人类型：member=指定成员，role=指定角色，dept_leader=直属主管（部门负责人），leader_chain=连续多级主管 */
+export type AssigneeType = 'member' | 'role' | 'dept_leader' | 'leader_chain'
 
-/** 审批方式：any=或签（任一人通过即过），all=会签（全部通过才过） */
+/** 审批方式：any=或签（任一人通过即过），all=会签（全部通过才过）；仅 member/leader_chain 可用 */
 export type ApproveMode = 'any' | 'all'
+
+/** 组织架构节点兜底规则（沿部门链找不到负责人时）：escalate=发起失败提示配置，transfer=转交指定成员，pass=节点自动通过 */
+export type OrgFallback = 'escalate' | 'transfer' | 'pass'
 
 /** 条件分支条件（挂主服务 amount 字段；最后一支为默认流，op/value 为 null） */
 export type ConditionOp = '>' | '>=' | '<' | '<=' | '=='
@@ -23,11 +27,18 @@ export interface DesignNode {
   id: string
   type: NodeType
   name: string
-  /** approve：审批人类型（成员/角色） */
+  /** approve：审批人类型（成员/角色/直属主管/多级主管） */
   assigneeType?: AssigneeType
   assigneeIds?: number[]
   assigneeNames?: string[]
   roleCode?: string
+  /** leader_chain：主管级别（1=直属主管，2=上上级…，沿部门链向上取第 N 级负责人） */
+  leaderLevel?: number
+  /** 组织架构节点兜底规则（部门链上负责人不足时） */
+  fallback?: OrgFallback
+  /** fallback=transfer 时的转交人 */
+  fallbackUserIds?: number[]
+  fallbackUserNames?: string[]
   /** approve：或签/会签 */
   mode?: ApproveMode
   /** approve：超时时限（小时），空=不参与超时统计 */
@@ -91,6 +102,14 @@ export function validateDoc(doc: DesignDoc): string | null {
       if (node.type === 'approve') {
         if (node.assigneeType === 'role') {
           if (!node.roleCode?.trim()) return `审批节点「${node.name}」未指定角色`
+        } else if (node.assigneeType === 'dept_leader' || node.assigneeType === 'leader_chain') {
+          if (node.assigneeType === 'leader_chain'
+            && (!node.leaderLevel || node.leaderLevel < 1 || node.leaderLevel > 20)) {
+            return `审批节点「${node.name}」主管级别必须是 1-20 的整数`
+          }
+          if (node.fallback === 'transfer' && !node.fallbackUserIds?.length) {
+            return `审批节点「${node.name}」兜底规则为转交时必须指定转交人`
+          }
         } else if (!node.assigneeIds?.length) {
           return `审批节点「${node.name}」未指定审批人`
         }

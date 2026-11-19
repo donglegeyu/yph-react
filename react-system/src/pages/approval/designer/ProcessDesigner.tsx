@@ -41,6 +41,13 @@ function describeNode(node: DesignNode): string {
   if (node.type === 'end') return '流程结束'
   if (node.type === 'approve') {
     if (node.assigneeType === 'role') return `角色：${node.roleCode || '-'}`
+    if (node.assigneeType === 'dept_leader') return '直属主管（部门负责人）'
+    if (node.assigneeType === 'leader_chain') {
+      const fb = node.fallback === 'transfer' ? '，兜底转交' : node.fallback === 'pass' ? '，兜底自动通过' : ''
+      return node.mode === 'all'
+        ? `前 ${node.leaderLevel ?? 1} 级主管会签${fb}`
+        : `第 ${node.leaderLevel ?? 1} 级主管${fb}`
+    }
     const names = node.assigneeNames?.length ? node.assigneeNames : (node.assigneeIds ?? []).map(String)
     return `${node.mode === 'all' ? '会签' : '或签'}：${names.length ? names.join('、') : '未指定'}`
   }

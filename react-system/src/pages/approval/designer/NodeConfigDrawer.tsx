@@ -16,10 +16,13 @@ import './designer.scss'
 
 type DrawerValues = {
   name: string
-  assigneeType?: 'member' | 'role'
+  assigneeType?: 'member' | 'role' | 'dept_leader' | 'leader_chain'
   mode?: 'any' | 'all'
   assigneeIds?: number[]
   roleCode?: string
+  leaderLevel?: number
+  fallback?: 'escalate' | 'transfer' | 'pass'
+  fallbackUserIds?: number[]
   timeoutHours?: number
   ccIds?: number[]
   branches?: { name: string; op: string | null; value: number | null }[]
@@ -57,6 +60,9 @@ export function NodeConfigDrawer({ open, node, onClose, onSubmit }: NodeConfigDr
       mode: node.mode ?? 'any',
       assigneeIds: node.assigneeIds ?? [],
       roleCode: node.roleCode,
+      leaderLevel: node.leaderLevel ?? 1,
+      fallback: node.fallback ?? 'escalate',
+      fallbackUserIds: node.fallbackUserIds ?? [],
       timeoutHours: node.timeoutHours ?? undefined,
       ccIds: node.ccIds ?? [],
       branches: (node.branches ?? []).map((branch) => ({
@@ -75,15 +81,46 @@ export function NodeConfigDrawer({ open, node, onClose, onSubmit }: NodeConfigDr
         if (!node) return
         const next: DesignNode = { ...node, name: (values.name ?? '').trim() }
         if (next.type === 'approve') {
-          const memberIds: number[] = values.assigneeType === 'role' ? [] : values.assigneeIds ?? []
           next.assigneeType = values.assigneeType
-          next.assigneeIds = memberIds.length ? memberIds : undefined
-          next.assigneeNames = memberIds.length
-            ? memberIds.map((id) => userNameById.get(id) ?? String(id))
-            : undefined
-          next.mode = values.assigneeType === 'role' ? undefined : values.mode
-          next.roleCode = values.assigneeType === 'role' ? (values.roleCode ?? '').trim() : undefined
           next.timeoutHours = values.timeoutHours && values.timeoutHours > 0 ? values.timeoutHours : null
+          // 互斥字段先全清，再按类型填充，避免切换类型残留旧配置
+          next.assigneeIds = undefined
+          next.assigneeNames = undefined
+          next.roleCode = undefined
+          next.leaderLevel = undefined
+          next.fallback = undefined
+          next.fallbackUserIds = undefined
+          next.fallbackUserNames = undefined
+          if (values.assigneeType === 'role') {
+            next.mode = undefined
+            next.roleCode = (values.roleCode ?? '').trim()
+          } else if (values.assigneeType === 'dept_leader') {
+            // 直属主管：单人节点无会签语义，固定或签
+            next.mode = undefined
+            next.leaderLevel = 1
+            next.fallback = values.fallback ?? 'escalate'
+            const fbIds: number[] = values.fallback === 'transfer' ? values.fallbackUserIds ?? [] : []
+            next.fallbackUserIds = fbIds.length ? fbIds : undefined
+            next.fallbackUserNames = fbIds.length
+              ? fbIds.map((id) => userNameById.get(id) ?? String(id))
+              : undefined
+          } else if (values.assigneeType === 'leader_chain') {
+            next.mode = values.mode ?? 'any'
+            next.leaderLevel = values.leaderLevel && values.leaderLevel >= 1 ? values.leaderLevel : 1
+            next.fallback = values.fallback ?? 'escalate'
+            const fbIds: number[] = values.fallback === 'transfer' ? values.fallbackUserIds ?? [] : []
+            next.fallbackUserIds = fbIds.length ? fbIds : undefined
+            next.fallbackUserNames = fbIds.length
+              ? fbIds.map((id) => userNameById.get(id) ?? String(id))
+              : undefined
+          } else {
+            const memberIds: number[] = values.assigneeIds ?? []
+            next.mode = values.mode
+            next.assigneeIds = memberIds.length ? memberIds : undefined
+            next.assigneeNames = memberIds.length
+              ? memberIds.map((id) => userNameById.get(id) ?? String(id))
+              : undefined
+          }
         } else if (next.type === 'cc') {
           const ccIds: number[] = values.ccIds ?? []
           next.ccIds = ccIds.length ? ccIds : undefined
@@ -132,21 +169,57 @@ export function NodeConfigDrawer({ open, node, onClose, onSubmit }: NodeConfigDr
                 options={[
                   { label: '指定成员', value: 'member' },
                   { label: '指定角色', value: 'role' },
+                  { label: '直属主管', value: 'dept_leader' },
+                  { label: '连续多级主管', value: 'leader_chain' },
                 ]}
               />
             </CompanyForm.Item>
             <CompanyForm.Item noStyle shouldUpdate={(prev, cur) => prev.assigneeType !== cur.assigneeType}>
-              {({ getFieldValue }) =>
-                getFieldValue('assigneeType') === 'role' ? (
-                  <CompanyForm.Item
-                    name="roleCode"
-                    label="角色编码"
-                    preserve={false}
-                    rules={[{ required: true, message: '请输入角色编码，如 ROLE_ADMIN' }]}
-                  >
-                    <CompanyInput placeholder="请输入角色编码，如 ROLE_ADMIN" />
-                  </CompanyForm.Item>
-                ) : (
+              {({ getFieldValue }) => {
+                const assigneeType = getFieldValue('assigneeType')
+                if (assigneeType === 'role') {
+                  return (
+                    <CompanyForm.Item
+                      name="roleCode"
+                      label="角色编码"
+                      preserve={false}
+                      rules={[{ required: true, message: '请输入角色编码，如 ROLE_ADMIN' }]}
+                    >
+                      <CompanyInput placeholder="请输入角色编码，如 ROLE_ADMIN" />
+                    </CompanyForm.Item>
+                  )
+                }
+                if (assigneeType === 'dept_leader') {
+                  return (
+                    <div className="pd-drawer-tip">
+                      发起人直属部门的负责人为审批人；负责人为空或与发起人相同时自动跳到上一级
+                    </div>
+                  )
+                }
+                if (assigneeType === 'leader_chain') {
+                  return (
+                    <>
+                      <CompanyForm.Item
+                        name="leaderLevel"
+                        label="主管级别"
+                        preserve={false}
+                        rules={[{ required: true, message: '请填写主管级别' }]}
+                        extra="1=直属主管，2=上上级……沿部门链向上取第 N 级负责人（负责人为空或与发起人相同的层级自动跳过）"
+                      >
+                        <CompanyInputNumber min={1} max={20} precision={0} step={1} style={{ width: '100%' }} />
+                      </CompanyForm.Item>
+                      <CompanyForm.Item name="mode" label="审批方式" preserve={false}>
+                        <CompanyRadio.Group
+                          options={[
+                            { label: '或签（一人通过即过）', value: 'any' },
+                            { label: '会签（各级主管全部通过才过）', value: 'all' },
+                          ]}
+                        />
+                      </CompanyForm.Item>
+                    </>
+                  )
+                }
+                return (
                   <>
                     <CompanyForm.Item name="mode" label="审批方式" preserve={false}>
                       <CompanyRadio.Group
@@ -173,7 +246,53 @@ export function NodeConfigDrawer({ open, node, onClose, onSubmit }: NodeConfigDr
                     </CompanyForm.Item>
                   </>
                 )
-              }
+              }}
+            </CompanyForm.Item>
+            <CompanyForm.Item noStyle shouldUpdate={(prev, cur) =>
+              prev.assigneeType !== cur.assigneeType || prev.fallback !== cur.fallback}>
+              {({ getFieldValue }) => {
+                const assigneeType = getFieldValue('assigneeType')
+                if (assigneeType !== 'dept_leader' && assigneeType !== 'leader_chain') return null
+                  return (
+                    <>
+                      <CompanyForm.Item
+                        name="fallback"
+                        label="找不到负责人时"
+                        preserve={false}
+                        extra="沿部门链向上找不到足够负责人时：发起失败需先配置负责人；转交由指定成员审批；自动通过则跳过本节点"
+                      >
+                        <CompanyRadio.Group
+                          options={[
+                            { label: '发起失败', value: 'escalate' },
+                            { label: '转交指定成员', value: 'transfer' },
+                            { label: '自动通过', value: 'pass' },
+                          ]}
+                        />
+                      </CompanyForm.Item>
+                      <CompanyForm.Item noStyle shouldUpdate={(prev, cur) => prev.fallback !== cur.fallback}>
+                        {({ getFieldValue }) =>
+                          getFieldValue('fallback') === 'transfer' ? (
+                            <CompanyForm.Item
+                              name="fallbackUserIds"
+                              label="转交人"
+                              preserve={false}
+                              rules={[{ required: true, message: '请选择转交人' }]}
+                            >
+                              <CompanySelect
+                                mode="multiple"
+                                showSearch
+                                optionFilterProp="label"
+                                options={userOptions}
+                                loading={userLoading}
+                                placeholder="请选择转交人"
+                              />
+                            </CompanyForm.Item>
+                          ) : null
+                        }
+                      </CompanyForm.Item>
+                    </>
+                  )
+                }}
             </CompanyForm.Item>
             <CompanyForm.Item
               name="timeoutHours"
