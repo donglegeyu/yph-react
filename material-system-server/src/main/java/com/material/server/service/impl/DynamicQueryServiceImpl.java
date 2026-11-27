@@ -73,9 +73,9 @@ public class DynamicQueryServiceImpl implements DynamicQueryService {
         long total = countTotal(param.getTable(), whereClause, params);
 
         // 查分页数据
-        int current = param.getCurrent();
-        int size = param.getSize();
-        int offset = (current - 1) * size;
+        int pageNum = param.getPageNum();
+        int pageSize = param.getPageSize();
+        int offset = (pageNum - 1) * pageSize;
 
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT ").append(selectClause);
@@ -86,12 +86,12 @@ public class DynamicQueryServiceImpl implements DynamicQueryService {
         if (orderByClause != null) {
             sql.append(" ORDER BY ").append(orderByClause);
         }
-        sql.append(" LIMIT ").append(size).append(" OFFSET ").append(offset);
+        sql.append(" LIMIT ").append(pageSize).append(" OFFSET ").append(offset);
 
         List<Map<String, Object>> records = jdbcTemplate.queryForList(
                 sql.toString(), params.toArray());
 
-        return PageResult.of(records, total, current, size);
+        return PageResult.of(records, total, pageNum, pageSize);
     }
 
     private void validateAndNormalize(DynamicQueryParam param) {
@@ -100,10 +100,10 @@ public class DynamicQueryServiceImpl implements DynamicQueryService {
         }
         validateIdentifier("table", param.getTable());
 
-        int current = param.getCurrent() == null ? 1 : Math.max(1, param.getCurrent());
-        int size = param.getSize() == null ? 20 : Math.max(1, Math.min(param.getSize(), MAX_SIZE));
-        param.setCurrent(current);
-        param.setSize(size);
+        int pageNum = param.getPageNum() == null ? 1 : Math.max(1, param.getPageNum());
+        int pageSize = param.getPageSize() == null ? 20 : Math.max(1, Math.min(param.getPageSize(), MAX_SIZE));
+        param.setPageNum(pageNum);
+        param.setPageSize(pageSize);
     }
 
     private void validateTableExists(String table) {

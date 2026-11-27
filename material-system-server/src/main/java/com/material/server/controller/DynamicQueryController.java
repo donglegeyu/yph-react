@@ -38,8 +38,8 @@ public class DynamicQueryController {
      * 通用分页查询
      *
      * @param table    表名（必填）
-     * @param current  当前页，默认 1
-     * @param size     每页大小，默认 20，上限 200
+     * @param pageNum  当前页，默认 1
+     * @param pageSize 每页大小，默认 20，上限 200
      * @param select   查询列，逗号分隔；为空则 SELECT *
      * @param filter   过滤条件，格式 field:op:value 多条件用逗号分隔
      * @param orderBy  排序，格式 field:dir，dir ∈ {asc, desc}
@@ -48,16 +48,16 @@ public class DynamicQueryController {
     @RequirePerm("page:page-generator") // 通用数据查询仅页面生成器可用（V2.1 §11 开发工具收敛）
     public Result<PageResult<Map<String, Object>>> query(
             @RequestParam String table,
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String select,
             @RequestParam(required = false) String filter,
             @RequestParam(required = false) String orderBy) {
 
         DynamicQueryParam param = new DynamicQueryParam();
         param.setTable(table);
-        param.setCurrent(current);
-        param.setSize(size);
+        param.setPageNum(pageNum);
+        param.setPageSize(pageSize);
         param.setSelect(select);
         param.setFilter(filter);
         param.setOrderBy(orderBy);

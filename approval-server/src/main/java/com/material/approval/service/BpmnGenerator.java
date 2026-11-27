@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  * 节点类型：start / approve / cc / condition / end。
  * 布局：主干纵向居中排列；条件分支按分支顺序横向展开成列，汇合网关后回到主干。
  * 审批节点：或签 = candidateUsers 静态串；会签 = 并行多实例（运行时注入 approverList_{nodeId}）；
- *          指定角色 = candidateGroups。
+ *          指定角色 = 运行时沿申请人部门链解析持有者（orgResolver.roleAt/roleChain）。
  * 条件分支：amount 字段比较表达式，最后一支为默认流（无条件）。
  */
 public final class BpmnGenerator {
@@ -23,7 +23,7 @@ public final class BpmnGenerator {
     }
 
     private static final Pattern NODE_ID = Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$");
-    private static final Set<String> OPS = Set.of(">", ">=", "<", "<=", "==");
+    private static final Set<String> OPS = Set.of(">", ">=", "<", "<=", "==", "in");
 
     private static final int NODE_W = 180;
     private static final int NODE_H = 64;
@@ -103,6 +103,33 @@ public final class BpmnGenerator {
                             }
                         }
                         case "dept_leader" -> validateOrgFallback(node, label, errors);
+                        case "multi" -> {
+                            // 多来源会审：approvers 数组（部门负责人/角色/指定成员混合来源）
+                            JsonNode approvers = node.get("approvers");
+                            if (approvers == null || !approvers.isArray() || approvers.isEmpty()) {
+                                errors.add("审批节点「" + label + "」未配置多来源审批人（approvers）");
+                            } else {
+                                for (int a = 0; a < approvers.size(); a++) {
+                                    JsonNode ap = approvers.get(a);
+                                    switch (ap.path("source").asText("")) {
+                                        case "dept_leader" -> { /* 部门负责人无附加配置 */ }
+                                        case "role" -> {
+                                            if (ap.path("roleCode").asText("").isBlank()) {
+                                                errors.add("审批节点「" + label + "」第 " + (a + 1) + " 个来源未指定角色");
+                                            }
+                                        }
+                                        case "member" -> {
+                                            JsonNode ids = ap.get("assigneeIds");
+                                            if (ids == null || !ids.isArray() || ids.isEmpty()) {
+                                                errors.add("审批节点「" + label + "」第 " + (a + 1) + " 个来源未指定成员");
+                                            }
+                                        }
+                                        default -> errors.add("审批节点「" + label + "」第 " + (a + 1)
+                                                + " 个来源无效：" + ap.path("source").asText(""));
+                                    }
+                                }
+                            }
+                        }
                         case "leader_chain" -> {
                             JsonNode leaderLevel = node.get("leaderLevel");
                             if (leaderLevel == null || !leaderLevel.isNumber() || leaderLevel.asInt() < 1
@@ -137,6 +164,12 @@ public final class BpmnGenerator {
                         errors.add("条件节点「" + label + "」至少需要 2 个分支");
                         break;
                     }
+                    // 条件字段挂在节点级（新结构）；旧数据存在分支级 field，取其兜底
+                    String condField = node.path("field").asText("");
+                    if (condField.isBlank()) {
+                        condField = branches.get(0).path("field").asText("amount");
+                    }
+                    if (condField.isBlank()) condField = "amount";
                     Set<Integer> priorities = new HashSet<>();
                     for (int k = 0; k < branches.size(); k++) {
                         JsonNode br = branches.get(k);
@@ -147,15 +180,17 @@ public final class BpmnGenerator {
                         }
                         if (k < branches.size() - 1) {
                             String op = br.path("op").asText("");
-                            String value = br.path("value").asText("");
-                            if (!OPS.contains(op) || value.isBlank()) {
+                            JsonNode value = br.path("value");
+                            if (!OPS.contains(op) || value == null || value.isNull()) {
                                 errors.add("分支「" + brName + "」缺少条件表达式");
-                            } else {
-                                try {
-                                    Double.parseDouble(value);
-                                } catch (NumberFormatException e) {
-                                    errors.add("分支「" + brName + "」条件值必须是数字");
+                            } else if ("in".equals(op)) {
+                                // 属于：值必须是至少含一个非空项的数组（一个分支归组多个同类取值）
+                                if (!value.isArray() || value.isEmpty() || value.get(0).isNull()
+                                        || value.get(0).asText("").isBlank()) {
+                                    errors.add("分支「" + brName + "」属于条件需要至少一个值");
                                 }
+                            } else if (!value.isNumber() && value.asText("").isBlank()) {
+                                errors.add("分支「" + brName + "」缺少条件表达式");
                             }
                         }
                         if (!priorities.add(br.path("priority").asInt(0))) {
@@ -284,8 +319,46 @@ public final class BpmnGenerator {
         String mode = node.path("mode").asText("any");
         String xml;
         if ("role".equals(assigneeType)) {
-            xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\" flowable:candidateGroups=\""
-                    + esc(node.path("roleCode").asText()) + "\"/>";
+            // role-in-org 改造：指定角色不再编译 candidateGroups（全局组），改为运行时沿申请人
+            // 部门链解析持有者（V56 约定：沿链向上第一个命中节点，部门挂角色或成员持全局角色）
+            String roleCode = node.path("roleCode").asText();
+            String fallback = node.path("fallback").asText("escalate");
+            String fallbackUsers = joinFallbackUsers(node);
+            if ("all".equals(mode)) {
+                // 会签：并行多实例，collection 由 orgResolver 沿链解析角色持有者
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + " flowable:assignee=\"${assignee}\">\n"
+                        + "        <multiInstanceLoopCharacteristics isSequential=\"false\"\n"
+                        + "            flowable:collection=\"${orgResolver.roleChain(execution, '" + esc(roleCode)
+                        + "', '" + esc(fallback) + "', '" + fallbackUsers + "')}\" flowable:elementVariable=\"assignee\">\n"
+                        + "          <completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition>\n"
+                        + "        </multiInstanceLoopCharacteristics>\n"
+                        + "      </userTask>";
+            } else {
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + rolePassSkipAttr(fallback, roleCode)
+                        + " flowable:candidateUsers=\"${orgResolver.roleAt(execution, '" + esc(roleCode)
+                        + "', '" + esc(fallback) + "', '" + fallbackUsers + "')}\"/>";
+            }
+        } else if ("multi".equals(assigneeType)) {
+            // 多来源会审（采购权责手册）：approvers 数组混合「部门负责人/角色/指定成员」，
+            // 编译为规格串 dl / r:ROLE / u:ID（逗号分隔），运行时 orgResolver 合并解析去重
+            String spec = multiSpec(node);
+            if ("all".equals(mode)) {
+                // 会审：并行多实例，collection 由 orgResolver 合并解析各来源
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + " flowable:assignee=\"${assignee}\">\n"
+                        + "        <multiInstanceLoopCharacteristics isSequential=\"false\"\n"
+                        + "            flowable:collection=\"${orgResolver.multiChain(execution, '" + spec
+                        + "')}\" flowable:elementVariable=\"assignee\">\n"
+                        + "          <completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition>\n"
+                        + "        </multiInstanceLoopCharacteristics>\n"
+                        + "      </userTask>";
+            } else {
+                // 或审：各来源解析结果并集作为 candidateUsers
+                xml = "<userTask id=\"" + id + "\" name=\"" + esc(name) + "\""
+                        + " flowable:candidateUsers=\"${orgResolver.multiAt(execution, '" + spec + "')}\"/>";
+            }
         } else if ("dept_leader".equals(assigneeType)) {
             // P4 组织架构审批：直属主管（部门负责人），运行时 orgResolver 按部门链解析；
             // 单人节点无会签语义，忽略 mode 按或签编译
@@ -340,6 +413,40 @@ public final class BpmnGenerator {
         ctx.shapes.add(new Shape(id, cx - NODE_W / 2, top, NODE_W, NODE_H));
     }
 
+    /** approvers 数组 → 运行时解析规格串：dl(部门负责人)/r:角色code/u:成员id（逗号分隔，member 逐 id 拆项） */
+    private static String multiSpec(JsonNode node) {
+        StringBuilder spec = new StringBuilder();
+        for (JsonNode ap : node.path("approvers")) {
+            String source = ap.path("source").asText("");
+            String item = null;
+            if ("dept_leader".equals(source)) {
+                item = "dl";
+            } else if ("role".equals(source)) {
+                String roleCode = ap.path("roleCode").asText("").trim();
+                if (!roleCode.isBlank()) {
+                    item = "r:" + roleCode;
+                }
+            } else if ("member".equals(source)) {
+                JsonNode ids = ap.get("assigneeIds");
+                if (ids != null && ids.isArray()) {
+                    for (JsonNode uid : ids) {
+                        if (spec.length() > 0) {
+                            spec.append(',');
+                        }
+                        spec.append("u:").append(uid.asText());
+                    }
+                }
+            }
+            if (item != null) {
+                if (spec.length() > 0) {
+                    spec.append(',');
+                }
+                spec.append(item);
+            }
+        }
+        return esc(spec.toString());
+    }
+
     /** P4：组织架构节点兜底规则校验（escalate/transfer/pass；transfer 必须指定转交人） */
     private static void validateOrgFallback(JsonNode node, String label, List<String> errors) {
         String fallback = node.path("fallback").asText("escalate");
@@ -368,6 +475,13 @@ public final class BpmnGenerator {
     private static String passSkipAttr(String fallback, int level) {
         return "pass".equals(fallback)
                 ? " flowable:skipExpression=\"${orgResolver.shouldPass(execution, " + level + ")}\""
+                : "";
+    }
+
+    /** role-in-org：role 节点 pass 兜底编译 skipExpression，链上无角色持有者时自动通过 */
+    private static String rolePassSkipAttr(String fallback, String roleCode) {
+        return "pass".equals(fallback)
+                ? " flowable:skipExpression=\"${orgResolver.roleShouldPass(execution, '" + esc(roleCode) + "')}\""
                 : "";
     }
 
@@ -406,8 +520,7 @@ public final class BpmnGenerator {
             Seg seg = generateList(br.get("nodes"), bcx, branchTop, ctx);
             segs.add(seg);
             boolean isLast = k == n - 1;
-            String cond = isLast ? null
-                    : "${amount " + br.path("op").asText() + " " + br.path("value").asText() + "}";
+            String cond = isLast ? null : buildConditionExpression(node, br);
             String fid = link(ctx, gwId, seg.entryId(), cx, gwBottom, bcx, branchTop, cond);
             if (isLast) {
                 defaultFlowId = fid;
@@ -426,9 +539,50 @@ public final class BpmnGenerator {
         return new ConditionResult(gwId, mgId, mergeTop + GATEWAY_SIZE);
     }
 
+    /**
+     * 分支条件表达式：${field op value}。
+     * field 取节点级 field（新结构，全部分支共用），缺省回退分支级 field，最终缺省 amount（兼容旧版仅金额条件）；
+     * 布尔值转 true/false，字符串值加单引号，其余裸写（数值/变量名）。
+     * op=in（属于）时值为数组，展开为等价的 or 链：${field == 'a' || field == 'b'}（UEL 无 in 操作符）。
+     */
+    private static String buildConditionExpression(JsonNode node, JsonNode br) {
+        String field = node.path("field").asText("");
+        if (field.isBlank()) field = br.path("field").asText("amount");
+        if (field.isBlank()) field = "amount";
+        String op = br.path("op").asText();
+        JsonNode value = br.path("value");
+        if ("in".equals(op) && value.isArray()) {
+            List<String> parts = new ArrayList<>();
+            for (JsonNode item : value) {
+                if (item == null || item.isNull()) continue;
+                parts.add(field + " == " + literalExpr(item));
+            }
+            if (!parts.isEmpty()) {
+                return "${" + String.join(" || ", parts) + "}";
+            }
+        }
+        // 脏数据兜底：in 但值不是数组时退化为单值相等比较
+        if ("in".equals(op)) op = "==";
+        return "${" + field + " " + op + " " + literalExpr(value) + "}";
+    }
+
+    /** UEL 字面量：布尔转 true/false，数值裸写，纯数字字符串裸写（兼容旧数据数值语义），其余字符串加单引号转义 */
+    private static String literalExpr(JsonNode value) {
+        if (value.isBoolean()) {
+            return String.valueOf(value.asBoolean());
+        }
+        if (value.isNumber()) {
+            return value.asText();
+        }
+        String raw = value.asText("");
+        if (raw.isEmpty() || raw.matches("\\d+(\\.\\d+)?")) {
+            return raw;
+        }
+        return "'" + raw.replace("'", "\\'") + "'";
+    }
+
     /** 连接两个元素：生成 sequenceFlow（可带条件）+ DI 折线；返回 flow id */
-    private static String link(Ctx ctx, String source, String target,
-                               int sx, int syBottom, int tx, int tyTop, String condition) {
+    private static String link(Ctx ctx, String source, String target,                               int sx, int syBottom, int tx, int tyTop, String condition) {
         if (source == null || target == null || source.equals(target)) {
             return null;
         }

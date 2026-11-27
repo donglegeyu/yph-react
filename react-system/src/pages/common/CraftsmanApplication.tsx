@@ -6,9 +6,14 @@ import {
   CompanyMessage,
   SmartListTemplate,
   ActionCell,
+  ApprovalFlowDrawer,
+  type ApprovalFlowData,
   type FieldDefinition,
   type ColumnField,
 } from '@donglegeyu/company-ui'
+import { fetchInstanceDetail } from '@/pages/approval/api'
+import { buildFlowData, normalizeInstance } from '@/pages/approval/flow-data'
+import { useSysUsers } from '@/pages/approval/useSysUsers'
 import { API_ENDPOINTS } from '@/constants/api'
 import { SERVICE_PROVIDER_LIST } from '@/constants/serviceProviders'
 import { useListData, useStatusMap, useMenuTitle } from '@/hooks'
@@ -27,6 +32,7 @@ interface CraftsmanApplicationRecord {
   applicant: string
   applyTime: string
   createTime: string
+  approvalInstanceId: string
 }
 
 const applicationTypeMap: Record<string, string> = {
@@ -84,9 +90,12 @@ export default function CraftsmanApplication() {
 
   const { registerStatusMap, getStatusText, getStatusColor } = useStatusMap()
   const menuTitle = useMenuTitle()
+  const { users } = useSysUsers()
 
   const [columnFields, setColumnFields] = useState<ColumnField[]>(defaultColumnFields)
   const initializedRef = useRef(false)
+  const [flowOpen, setFlowOpen] = useState(false)
+  const [flowData, setFlowData] = useState<ApprovalFlowData>()
 
   const handleColumnSettingsChange = useCallback((fields: ColumnField[]) => {
     const savedKeys = new Set(fields.map((f) => f.key))
@@ -100,10 +109,10 @@ export default function CraftsmanApplication() {
 
   useEffect(() => {
     registerStatusMap({
-      draft: { text: '草稿', color: 'status-draft' },
-      pending: { text: '审批中', color: 'status-pending' },
-      approved: { text: '审批通过', color: 'status-approved' },
-      rejected: { text: '已驳回', color: 'status-rejected' },
+      draft: { text: '草稿', color: 'default' },
+      pending: { text: '审批中', color: 'warning' },
+      approved: { text: '审批通过', color: 'success' },
+      rejected: { text: '已驳回', color: 'error' },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -121,6 +130,20 @@ export default function CraftsmanApplication() {
   const showDetail = useCallback((record: CraftsmanApplicationRecord) => {
     navigate(`/craftsman-application/${record.id}`, { state: { from: '/craftsman-application' } })
   }, [navigate])
+
+  /** 查看流程：拉取审批实例详情构造流程数据，直接打开流程抽屉（不跳审批详情页） */
+  const openFlowDrawer = useCallback((instanceId: string) => {
+    fetchInstanceDetail(instanceId)
+      .then((res) => {
+        if (res.code === 200 && res.data) {
+          setFlowData(buildFlowData(normalizeInstance(res.data), users))
+          setFlowOpen(true)
+        } else {
+          CompanyMessage.error(res.message || '审批流程加载失败')
+        }
+      })
+      .catch(() => CompanyMessage.error('审批流程加载失败'))
+  }, [users])
 
   const handleStatusChange = useCallback(async (record: CraftsmanApplicationRecord, action: 'submit' | 'revoke') => {
     const actionText = { submit: '提交审批', revoke: '撤回' }[action]
@@ -198,7 +221,7 @@ export default function CraftsmanApplication() {
 
       if (column.key === 'status') {
         return (
-          <Tag className={getStatusColor(r.status)}>
+          <Tag color={getStatusColor(r.status)}>
             {getStatusText(r.status)}
           </Tag>
         )
@@ -212,6 +235,14 @@ export default function CraftsmanApplication() {
             onClick: () => showDetail(r),
           },
         ]
+        // 已提交审批（有审批实例）：查看流程（直接打开流程抽屉）
+        if (r.approvalInstanceId) {
+          buttons.push({
+            key: 'view-flow',
+            label: '查看流程',
+            onClick: () => openFlowDrawer(r.approvalInstanceId),
+          })
+        }
         // 草稿状态：编辑、提交审批、删除
         if (r.status === 'draft') {
           buttons.push(
@@ -257,7 +288,7 @@ export default function CraftsmanApplication() {
 
       return null
     },
-    [getStatusText, getStatusColor, showDetail, navigate, confirmStatusChange, confirmDelete]
+    [getStatusText, getStatusColor, showDetail, openFlowDrawer, navigate, confirmStatusChange, confirmDelete]
   )
 
   useEffect(() => {
@@ -266,7 +297,8 @@ export default function CraftsmanApplication() {
   }, [])
 
   return (
-    <SmartListTemplate
+    <>
+      <SmartListTemplate
       title={menuTitle || '工匠申请'}
       fields={fields}
       dataSource={dataSource}
@@ -287,6 +319,8 @@ export default function CraftsmanApplication() {
       onRefresh={refresh}
       toolbarActions={toolbarActions}
       bodyCell={bodyCell}
-    />
+      />
+      <ApprovalFlowDrawer open={flowOpen} onClose={() => setFlowOpen(false)} flow={flowData} />
+    </>
   )
 }

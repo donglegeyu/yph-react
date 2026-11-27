@@ -18,7 +18,6 @@ import TabBar from './TabBar'
 
 export default function MainLayout() {
   const fetchMenus = useAppStore((s) => s.fetchMenus)
-  const loadSidebarPreference = useAppStore((s) => s.loadSidebarPreference)
   const tabs = useAppStore((s) => s.tabs)
   const activeTabKey = useAppStore((s) => s.activeTabKey)
   const menusLoaded = useAppStore((s) => s.menusLoaded)
@@ -28,7 +27,6 @@ export default function MainLayout() {
 
   useEffect(() => {
     fetchMenus({ resetActive: false })
-    loadSidebarPreference()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

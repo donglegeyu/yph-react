@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.annotation.RequirePerm;
+import com.material.server.common.PageResult;
+import com.material.server.common.Result;
 import com.material.server.entity.SysDomain;
 import com.material.server.entity.SysDomainMenu;
 import com.material.server.entity.SysUserDomain;
@@ -33,13 +35,14 @@ public class SysDomainController {
     private final AuditService auditService;
 
     @GetMapping
-    public Map<String, Object> page(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+    public Result<PageResult<Map<String, Object>>> page(
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String domainName,
+            @RequestParam(required = false) String domainKey,
             @RequestParam(required = false) Integer status) {
-        Page<SysDomain> page = new Page<>(current, size);
-        IPage<SysDomain> result = sysDomainService.page(page, domainName, status);
+        Page<SysDomain> page = new Page<>(pageNum, pageSize);
+        IPage<SysDomain> result = sysDomainService.page(page, domainName, domainKey, status);
 
         List<Map<String, Object>> dataWithCounts = new java.util.ArrayList<>();
         for (SysDomain domain : result.getRecords()) {
@@ -68,13 +71,7 @@ public class SysDomainController {
             dataWithCounts.add(item);
         }
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("code", 200);
-        response.put("data", dataWithCounts);
-        response.put("total", result.getTotal());
-        response.put("current", result.getCurrent());
-        response.put("size", result.getSize());
-        return response;
+        return Result.success(PageResult.of(dataWithCounts, result.getTotal(), result.getCurrent(), result.getSize()));
     }
 
     @GetMapping("/all")

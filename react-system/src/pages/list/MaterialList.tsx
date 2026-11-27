@@ -80,9 +80,9 @@ export default function MaterialList() {
     )
     registerStatusMap({
       draft: { text: '草稿', color: 'default' },
-      pending: { text: '审核中', color: 'status-pending' },
-      approved: { text: '已通过', color: 'status-approved' },
-      rejected: { text: '已拒绝', color: 'status-rejected' },
+      pending: { text: '审核中', color: 'warning' },
+      approved: { text: '已通过', color: 'success' },
+      rejected: { text: '已拒绝', color: 'error' },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -191,7 +191,7 @@ export default function MaterialList() {
     (column: Record<string, unknown>, record: Record<string, unknown>) => {
       if (column.key === 'status') {
         return (
-          <Tag className={getStatusColor(record.status as string)}>
+          <Tag color={getStatusColor(record.status as string)}>
             {getStatusText(record.status as string)}
           </Tag>
         )

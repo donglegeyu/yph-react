@@ -3,6 +3,8 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.material.server.annotation.RequirePerm;
+import com.material.server.common.PageResult;
+import com.material.server.common.Result;
 import com.material.server.entity.SysRole;
 import com.material.server.service.AuditService;
 import com.material.server.service.SysRoleService;
@@ -22,20 +24,14 @@ public class SysRoleController {
     private final AuditService auditService;
 
     @GetMapping
-    public Map<String, Object> page(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+    public Result<PageResult<SysRole>> page(
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String roleName,
             @RequestParam(required = false) Integer status) {
-        Page<SysRole> page = new Page<>(current, size);
+        Page<SysRole> page = new Page<>(pageNum, pageSize);
         IPage<SysRole> result = sysRoleService.page(page, roleName, status);
-        Map<String, Object> response = new HashMap<>();
-        response.put("code", 200);
-        response.put("data", result.getRecords());
-        response.put("total", result.getTotal());
-        response.put("current", result.getCurrent());
-        response.put("size", result.getSize());
-        return response;
+        return Result.success(PageResult.of(result.getRecords(), result.getTotal(), result.getCurrent(), result.getSize()));
     }
 
     @GetMapping("/all")

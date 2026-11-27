@@ -1,12 +1,17 @@
 import { useEffect, useCallback, useState } from 'react'
-import { Form, Input, InputNumber, Radio, Tree, TreeSelect, Space } from 'antd'
+import { Form, Space } from 'antd'
 import type { TreeDataNode } from 'antd'
 import {
   ActionCell,
   CompanyButton,
   CompanyDrawer,
+  CompanyInput,
+  CompanyInputNumber,
   CompanyMessage,
+  CompanyRadio,
   CompanyTag,
+  CompanyTree,
+  CompanyTreeSelect,
   SmartListTemplate,
   type FieldDefinition,
   type ColumnField,
@@ -83,7 +88,7 @@ function buildMenuTreeData(menus: NavMenuItem[]): TreeDataNode[] {
       <Space size={4}>
         <span>{m.label}</span>
         {m.menuCategory && (
-          <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+          <span style={{ color: 'var(--color-text-tertiary)', fontSize: 12 }}>
             [{m.menuCategory === 'M' ? '目录' : m.menuCategory === 'C' ? '菜单' : m.menuCategory === 'F' ? '按钮' : m.menuCategory}]
           </span>
         )}
@@ -393,22 +398,22 @@ export default function RoleManagement() {
       >
         <Form form={form} layout="vertical">
           <Form.Item name="roleName" label="角色名称" rules={[{ required: true, message: '请输入' }]}>
-            <Input placeholder="请输入" maxLength={50} />
+            <CompanyInput placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item name="roleCode" label="角色编码" rules={[{ required: true, message: '请输入' }]}>
-            <Input placeholder="请输入" maxLength={50} />
+            <CompanyInput placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item name="sortOrder" label="显示顺序">
-            <InputNumber min={0} style={{ width: '100%' }} />
+            <CompanyInputNumber min={0} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="status" label="状态">
-            <Radio.Group>
-              <Radio value={1}>启用</Radio>
-              <Radio value={0}>停用</Radio>
-            </Radio.Group>
+            <CompanyRadio.Group>
+              <CompanyRadio value={1}>启用</CompanyRadio>
+              <CompanyRadio value={0}>停用</CompanyRadio>
+            </CompanyRadio.Group>
           </Form.Item>
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} maxLength={200} placeholder="角色说明" />
+            <CompanyInput.TextArea rows={3} maxLength={200} placeholder="角色说明" />
           </Form.Item>
         </Form>
       </CompanyDrawer>
@@ -441,7 +446,7 @@ export default function RoleManagement() {
           </div>
         }
       >
-        <Tree
+        <CompanyTree
           checkable
           defaultExpandAll
           treeData={buildMenuTreeData(menuTree)}
@@ -470,27 +475,27 @@ export default function RoleManagement() {
       >
         <Form layout="vertical">
           <Form.Item label="数据范围">
-            <Radio.Group
+            <CompanyRadio.Group
               value={dataScope}
               onChange={(e) => setDataScope(e.target.value)}
             >
-              <Space direction="vertical">
-                <Radio value={1}>全部数据</Radio>
-                <Radio value={2}>自定义部门</Radio>
-                <Radio value={3}>本部门数据</Radio>
-                <Radio value={4}>本部门及以下数据</Radio>
-                <Radio value={5}>仅本人数据</Radio>
+              <Space orientation="vertical">
+                <CompanyRadio value={1}>全部数据</CompanyRadio>
+                <CompanyRadio value={2}>自定义部门</CompanyRadio>
+                <CompanyRadio value={3}>本部门数据</CompanyRadio>
+                <CompanyRadio value={4}>本部门及以下数据</CompanyRadio>
+                <CompanyRadio value={5}>仅本人数据</CompanyRadio>
               </Space>
-            </Radio.Group>
+            </CompanyRadio.Group>
           </Form.Item>
           {dataScope === 2 && (
             <Form.Item label="选择部门（可多选）">
-              <TreeSelect
+              <CompanyTreeSelect
                 treeData={buildDeptTreeData(deptTree)}
                 value={checkedDeptKeys}
                 onChange={(values) => setCheckedDeptKeys(values.map(Number))}
                 treeCheckable
-                showCheckedStrategy={TreeSelect.SHOW_CHILD}
+                showCheckedStrategy={CompanyTreeSelect.SHOW_CHILD}
                 placeholder="请选择可见的部门"
                 treeDefaultExpandAll
                 style={{ width: '100%' }}

@@ -14,7 +14,10 @@
 
 // AI 智能助手页签按钮：声明逐条对齐组件库 AdminLayoutTemplate 的 admin-layout-ai-tab
 // （与普通页签同视觉：28px 高 / 3px 8px 内边距 / #F2F1F0 底 / hover #F0EEED；--cmt-* 变量缺省时用回退值）
+// order:10 —— CompanyMultiTabs 动作区 DOM 顺序为 extra → 更多 → 全屏，无法用插槽调序；
+// 对齐 AdminLayoutTemplate 内置动作区顺序（更多 → 全屏 → AI 助手最右）靠 flex order 上移
 .ai-assistant-tab {
+  order: 10;
   display: inline-flex;
   align-items: center;
   gap: 6px;

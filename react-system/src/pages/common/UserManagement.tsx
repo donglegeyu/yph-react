@@ -1,12 +1,18 @@
-import { useEffect, useCallback, useState, useRef } from 'react'
+import { useEffect, useCallback, useMemo, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Form, Input, Radio, Checkbox, Space, TreeSelect, Select, InputNumber } from 'antd'
+// eslint-disable-next-line no-restricted-imports -- Form.useForm / Space / theme.useToken 均为 company-ui 白名单用法
+import { Form, Space, theme } from 'antd'
 import {
   CompanyButton,
+  CompanyCheckbox,
   CompanyDrawer,
-  CompanyModal,
+  CompanyInput,
   CompanyMessage,
+  CompanyModal,
+  CompanyRadio,
+  CompanySelect,
   CompanyTag,
+  CompanyTreeSelect,
   TreeTableTemplate,
   ActionCell,
   type TreeTableNode,
@@ -17,6 +23,7 @@ import { API_ENDPOINTS } from '@/constants/api'
 import { useMenuTitle, useSysUsers, useDomains } from '@/hooks'
 import type { Domain } from '@/hooks'
 import { useAppStore } from '@/store/app'
+import { ORG_LEVEL_TAG, buildOrgNodeIndex, resolveOrgLevel } from '@/utils/orgTree'
 
 /** 左树虚拟根节点 key：选中时查询全部用户（不带 deptId） */
 const ROOT_KEY = '__all__'
@@ -63,25 +70,27 @@ interface UserFormValues {
   roleIds?: number[]
 }
 
+interface OrgFormValues {
+  nodeType: 'COMPANY' | 'DEPARTMENT'
+  parentId?: number
+  deptName: string
+  deptCode: string
+  orgLevel?: string
+  status: number
+}
+
 interface DeptItem {
   id: number
   parentId?: number
   deptName: string
   deptCode?: string
+  nodeType?: string
+  orgLevel?: string | null
   sortOrder?: number
   leaderUserId?: number
   status?: number
   userCount?: number
   children?: DeptItem[]
-}
-
-interface DeptFormValues {
-  deptName: string
-  deptCode?: string
-  parentId?: number
-  leaderUserId?: number
-  sortOrder?: number
-  status: number
 }
 
 interface RoleItem {
@@ -90,61 +99,62 @@ interface RoleItem {
   roleCode: string
 }
 
-/** 部门挂角色记录（sys_grant，V2.1 §4.3） */
-interface GrantRoleItem {
-  id: number
-  roleId: number
-  roleName: string
-  enabled: boolean
-  remark: string
-}
-
-/** 后端嵌套部门树 → 左树扁平节点（parent 指向父节点 key，组件内部按此组装层级） */
+/** 后端嵌套组织树 → 左树扁平节点（公司/本部/部门完整层级，点击节点按子树筛选成员；成员数不为 0 时名称后追加 (N)） */
 function flattenDepts(depts: DeptItem[], parent?: string, out: TreeTableNode[] = []): TreeTableNode[] {
   depts.forEach((d) => {
-    out.push({ key: String(d.id), label: d.deptName, parent })
+    const label = d.userCount && d.userCount > 0 ? `${d.deptName} (${d.userCount})` : d.deptName
+    out.push({ key: String(d.id), label, parent })
     if (d.children && d.children.length > 0) flattenDepts(d.children, String(d.id), out)
   })
   return out
 }
 
-/** 后端嵌套部门树 → TreeSelect 数据（disabledIds 用于编辑时排除自身及子孙） */
+/** 按 id 在嵌套组织树中查找节点 */
+function findDeptNode(depts: DeptItem[], id: number): DeptItem | null {
+  for (const d of depts) {
+    if (d.id === id) return d
+    const hit = d.children ? findDeptNode(d.children, id) : null
+    if (hit) return hit
+  }
+  return null
+}
+
+/** 后端嵌套部门树 → TreeSelect 数据（公司节点置灰展示层级但不可选——成员只能挂部门） */
 function buildDeptTreeData(
   depts: DeptItem[],
-  disabledIds: number[] = [],
 ): Array<{ title: string; value: number; disabled?: boolean; children?: ReturnType<typeof buildDeptTreeData> }> {
   return depts.map((d) => ({
-    title: d.deptName,
+    title: d.nodeType === 'COMPANY' ? `${d.deptName}（公司）` : d.deptName,
     value: d.id,
-    disabled: disabledIds.includes(d.id),
-    children: d.children && d.children.length > 0 ? buildDeptTreeData(d.children, disabledIds) : undefined,
+    disabled: d.nodeType === 'COMPANY',
+    children: d.children && d.children.length > 0 ? buildDeptTreeData(d.children) : undefined,
   }))
 }
 
-/** 收集某节点及其全部子孙 id（编辑部门时禁止选择自身子树作为父级） */
-function collectSubtreeIds(depts: DeptItem[], rootId: number, acc: number[] = []): number[] {
-  depts.forEach((d) => {
-    if (d.id === rootId) {
-      const walk = (node: DeptItem) => {
-        acc.push(node.id)
-        node.children?.forEach(walk)
-      }
-      walk(d)
-    } else if (d.children && d.children.length > 0) {
-      collectSubtreeIds(d.children, rootId, acc)
-    }
-  })
-  return acc
+interface OrgParentOption {
+  title: string
+  value: number
+  children?: OrgParentOption[]
 }
 
-/** 按 id 在部门树中查找节点 */
-function findDeptById(depts: DeptItem[], id: number): DeptItem | undefined {
-  for (const n of depts) {
-    if (n.id === id) return n
-    const hit = n.children ? findDeptById(n.children, id) : undefined
-    if (hit) return hit
+/** 新增组织的上级节点选项：部门可选任意节点；公司只能挂「作为一级组织」或其他公司（后端约束一致） */
+function buildOrgParentOptions(depts: DeptItem[], mode: 'COMPANY' | 'DEPARTMENT'): OrgParentOption[] {
+  if (mode === 'COMPANY') {
+    const companies: OrgParentOption[] = []
+    const walk = (nodes: DeptItem[]) => {
+      nodes.forEach((d) => {
+        if (d.nodeType === 'COMPANY') companies.push({ title: d.deptName, value: d.id })
+        if (d.children && d.children.length > 0) walk(d.children)
+      })
+    }
+    walk(depts)
+    return [{ title: '作为一级组织', value: 0 }, ...companies]
   }
-  return undefined
+  return depts.map((d) => ({
+    title: d.nodeType === 'COMPANY' ? `${d.deptName}（公司）` : d.deptName,
+    value: d.id,
+    children: d.children && d.children.length > 0 ? buildOrgParentOptions(d.children, mode) : undefined,
+  }))
 }
 
 const filterFields: StatisticsFilterField[] = [
@@ -167,19 +177,19 @@ const columns: StatisticsColumn<UserRecord>[] = [
     key: 'realName',
     label: '真实姓名',
     width: 120,
-    render: (_, record) => record.realName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+    render: (_, record) => record.realName || <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>,
   },
   {
     key: 'companyName',
     label: '所属公司',
     width: 140,
-    render: (_, record) => record.companyName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+    render: (_, record) => record.companyName || <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>,
   },
   {
     key: 'deptName',
     label: '所属部门',
     width: 140,
-    render: (_, record) => record.deptName || <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>,
+    render: (_, record) => record.deptName || <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>,
   },
   {
     key: 'status',
@@ -197,7 +207,7 @@ const columns: StatisticsColumn<UserRecord>[] = [
     width: 200,
     render: (_, record) => {
       const domains = record.domains || []
-      if (domains.length === 0) return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+      if (domains.length === 0) return <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>
       return <span>{domains.map((d) => d.domainName).join('、')}</span>
     },
   },
@@ -207,7 +217,7 @@ const columns: StatisticsColumn<UserRecord>[] = [
     width: 160,
     render: (_, record) => {
       const roles = record.roles || []
-      if (roles.length === 0) return <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+      if (roles.length === 0) return <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>
       return <span>{roles.map((r) => r.roleName).join('、')}</span>
     },
   },
@@ -216,6 +226,7 @@ const columns: StatisticsColumn<UserRecord>[] = [
 
 export default function UserManagement() {
   const menuTitle = useMenuTitle()
+  const { token } = theme.useToken()
 
   const currentUserId = useAppStore((s) => s.userInfo.id)
   const setUserInfo = useAppStore((s) => s.setUserInfo)
@@ -227,13 +238,17 @@ export default function UserManagement() {
   const selectedDeptRef = useRef<string>(ROOT_KEY)
 
   const [deptTree, setDeptTree] = useState<DeptItem[]>([])
+  const [selectedTreeKey, setSelectedTreeKey] = useState<string>(ROOT_KEY)
   const [roleList, setRoleList] = useState<RoleItem[]>([])
-  const [leaderOptions, setLeaderOptions] = useState<Array<{ label: string; value: number }>>([])
 
   const [formVisible, setFormVisible] = useState(false)
   const [formLoading, setFormLoading] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [form] = Form.useForm<UserFormValues>()
+  const [orgForm] = Form.useForm<OrgFormValues>()
+  const [orgModalOpen, setOrgModalOpen] = useState(false)
+  const [orgSubmitting, setOrgSubmitting] = useState(false)
+  const orgNodeType = Form.useWatch('nodeType', orgForm)
   const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([])
 
   const [domainVisible, setDomainVisible] = useState(false)
@@ -243,22 +258,6 @@ export default function UserManagement() {
   const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
   /** P3 临时授权：本次新增域的授权期限（undefined=永久；后端差量更新仅作用于新增/复活行） */
   const [domainExpireDays, setDomainExpireDays] = useState<number | undefined>(undefined)
-
-  const [deptModalVisible, setDeptModalVisible] = useState(false)
-  const [deptSaving, setDeptSaving] = useState(false)
-  const [deptEditing, setDeptEditing] = useState<DeptItem | null>(null)
-  const [deptParentId, setDeptParentId] = useState<number | undefined>(undefined)
-  const [deptForm] = Form.useForm<DeptFormValues>()
-
-  // 左树选中部门 key（state 版本供「部门挂角色」按钮可用性判断）
-  const [selectedDeptKey, setSelectedDeptKey] = useState<string>(ROOT_KEY)
-
-  // 部门挂角色（sys_grant 泛化授权）
-  const [grantVisible, setGrantVisible] = useState(false)
-  const [grantLoading, setGrantLoading] = useState(false)
-  const [grantDept, setGrantDept] = useState<DeptItem | null>(null)
-  const [grantedRoles, setGrantedRoles] = useState<GrantRoleItem[]>([])
-  const [grantRoleId, setGrantRoleId] = useState<number | undefined>(undefined)
 
   const navigate = useNavigate()
 
@@ -271,36 +270,28 @@ export default function UserManagement() {
     } catch { /* ignore */ }
   }, [])
 
-  /** 加载角色列表 + 负责人下拉数据 */
-  const loadRolesAndLeaders = useCallback(async () => {
+  /** 加载角色列表（用户表单角色下拉） */
+  const loadRoles = useCallback(async () => {
     try {
-      const [roleRes, userRes] = await Promise.all([
-        fetch(`${API_ENDPOINTS.SYS_ROLES}/all`),
-        fetch(`${API_ENDPOINTS.SYS_USERS}?current=1&size=500`),
-      ])
-      const roleJson = await roleRes.json()
-      const userJson = await userRes.json()
-      if (roleJson.code === 200) setRoleList(roleJson.data || [])
-      if (userJson.code === 200) {
-        const users: UserRecord[] = Array.isArray(userJson.data)
-          ? userJson.data
-          : userJson.data?.records ?? []
-        setLeaderOptions(users.map((u) => ({ label: `${u.nickname}（${u.username}）`, value: u.id })))
-      }
+      const res = await fetch(`${API_ENDPOINTS.SYS_ROLES}/all`)
+      const json = await res.json()
+      if (json.code === 200) setRoleList(json.data || [])
     } catch { /* ignore */ }
   }, [])
 
   useEffect(() => {
-    loadDeptTree()
-    loadRolesAndLeaders()
+    void (async () => {
+      await loadDeptTree()
+      await loadRoles()
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /** 用户列表请求：TreeTableTemplate 列表区契约（切换部门时组件以 selectedKey 重挂载自动触发） */
   const fetchUserList = useCallback(async (params: Record<string, unknown>) => {
     const query = new URLSearchParams()
-    query.append('current', String(params.pageNum ?? 1))
-    query.append('size', String(params.pageSize ?? 20))
+    query.append('pageNum', String(params.pageNum ?? 1))
+    query.append('pageSize', String(params.pageSize ?? 20))
     const deptKey = selectedDeptRef.current
     if (deptKey && deptKey !== ROOT_KEY) query.append('deptId', deptKey)
     ;['username', 'status'].forEach((k) => {
@@ -310,7 +301,7 @@ export default function UserManagement() {
     const res = await fetch(`${API_ENDPOINTS.SYS_USERS}?${query.toString()}`)
     const json = await res.json()
     if (json.code !== 200) throw new Error(json.message || '请求失败')
-    const list: UserRecord[] = Array.isArray(json.data) ? json.data : json.data?.records ?? []
+    const list: UserRecord[] = Array.isArray(json.data) ? json.data : json.data?.list ?? []
     const total = json.total ?? json.data?.total ?? list.length
     return {
       list,
@@ -322,7 +313,7 @@ export default function UserManagement() {
 
   const handleTreeSelect = useCallback((key: string) => {
     selectedDeptRef.current = key || ROOT_KEY
-    setSelectedDeptKey(key || ROOT_KEY)
+    setSelectedTreeKey(key || ROOT_KEY)
   }, [])
 
   // ---------- 用户表单 ----------
@@ -332,13 +323,16 @@ export default function UserManagement() {
     setSelectedRoleIds([])
     form.resetFields()
     const selectedDept = selectedDeptRef.current
+    // 公司节点不能直挂成员（后端校验），仅部门/本部节点预填
+    const deptNode =
+      selectedDept && selectedDept !== ROOT_KEY ? findDeptNode(deptTree, Number(selectedDept)) : null
     form.setFieldsValue({
       status: 1,
       password: '123123',
-      deptId: selectedDept && selectedDept !== ROOT_KEY ? Number(selectedDept) : undefined,
+      deptId: deptNode && deptNode.nodeType !== 'COMPANY' ? deptNode.id : undefined,
     })
     setFormVisible(true)
-  }, [form])
+  }, [form, deptTree])
 
   const openEdit = useCallback((record: UserRecord) => {
     setEditingId(record.id)
@@ -443,209 +437,63 @@ export default function UserManagement() {
     }
   }, [domainUserId, selectedDomainIds, domainExpireDays, assignDomains])
 
-  // ---------- 部门表单 ----------
-
-  const openDeptCreate = useCallback((parentId?: number) => {
-    setDeptEditing(null)
-    setDeptParentId(parentId)
-    deptForm.resetFields()
-    deptForm.setFieldsValue({ status: 1, parentId, sortOrder: 0 })
-    setDeptModalVisible(true)
-  }, [deptForm])
-
-  const openDeptEdit = useCallback((dept: DeptItem) => {
-    setDeptEditing(dept)
-    setDeptParentId(undefined)
-    deptForm.setFieldsValue({
-      deptName: dept.deptName,
-      deptCode: dept.deptCode,
-      parentId: dept.parentId,
-      leaderUserId: dept.leaderUserId,
-      sortOrder: dept.sortOrder ?? 0,
-      status: dept.status ?? 1,
-    })
-    setDeptModalVisible(true)
-  }, [deptForm])
-
-  const handleNodeEdit = useCallback((key: string) => {
-    const find = (nodes: DeptItem[]): DeptItem | undefined => {
-      for (const n of nodes) {
-        if (String(n.id) === key) return n
-        const hit = n.children ? find(n.children) : undefined
-        if (hit) return hit
-      }
-      return undefined
-    }
-    const dept = find(deptTree)
-    if (dept) openDeptEdit(dept)
-  }, [deptTree, openDeptEdit])
-
-  const handleNodeDelete = useCallback((key: string) => {
-    const id = Number(key)
-    CompanyModal.confirm({
-      title: '删除部门',
-      content: '删除后不可恢复，确认删除该部门吗？',
-      okText: '删除',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          const res = await fetch(`${API_ENDPOINTS.SYS_DEPTS}/${id}`, { method: 'DELETE' })
-          const json = await res.json()
-          if (json.code === 200) {
-            CompanyMessage.success('删除成功')
-            loadDeptTree()
-          } else {
-            CompanyMessage.error(json.message || '删除失败')
-          }
-        } catch {
-          CompanyMessage.error('删除失败，请稍后重试')
-        }
-      },
-    })
-  }, [loadDeptTree])
-
-  const handleDeptSubmit = useCallback(async () => {
-    try {
-      const values = await deptForm.validateFields()
-      setDeptSaving(true)
-      const payload = {
-        deptName: values.deptName,
-        deptCode: values.deptCode,
-        parentId: values.parentId,
-        leaderUserId: values.leaderUserId,
-        sortOrder: values.sortOrder ?? 0,
-        status: values.status,
-      }
-      let ok = false
-      if (deptEditing) {
-        const res = await fetch(`${API_ENDPOINTS.SYS_DEPTS}/${deptEditing.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-        const json = await res.json()
-        ok = json.code === 200
-      } else {
-        const res = await fetch(API_ENDPOINTS.SYS_DEPTS, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-        const json = await res.json()
-        ok = json.code === 200
-      }
-      if (ok) {
-        CompanyMessage.success(deptEditing ? '编辑成功' : '新增成功')
-        setDeptModalVisible(false)
-        loadDeptTree()
-      } else {
-        CompanyMessage.error(deptEditing ? '编辑失败' : '新增失败')
-      }
-    } catch {
-      /* 校验失败 */
-    } finally {
-      setDeptSaving(false)
-    }
-  }, [deptForm, deptEditing, loadDeptTree])
-
-  // ---------- 部门挂角色（sys_grant 泛化授权，V2.1 §4.3） ----------
-
-  const loadGrantedRoles = useCallback(async (deptId: number) => {
-    setGrantLoading(true)
-    try {
-      const res = await fetch(`${API_ENDPOINTS.SYS_GRANTS}/DEPT/${deptId}/roles`)
-      const json = await res.json()
-      if (json.code === 200) {
-        setGrantedRoles(json.data || [])
-      } else {
-        CompanyMessage.error(json.message || '加载部门角色失败')
-      }
-    } catch {
-      CompanyMessage.error('加载部门角色失败')
-    } finally {
-      setGrantLoading(false)
-    }
-  }, [])
-
-  const openGrantModal = useCallback(() => {
-    const deptKey = selectedDeptRef.current
-    if (!deptKey || deptKey === ROOT_KEY) {
-      CompanyMessage.warning('请先在左侧选择部门')
-      return
-    }
-    const dept = findDeptById(deptTree, Number(deptKey))
-    if (!dept) {
-      CompanyMessage.warning('请先在左侧选择部门')
-      return
-    }
-    setGrantDept(dept)
-    setGrantRoleId(undefined)
-    setGrantedRoles([])
-    setGrantVisible(true)
-    loadGrantedRoles(dept.id)
-  }, [deptTree, loadGrantedRoles])
-
-  const handleGrantAdd = useCallback(async () => {
-    if (!grantDept || !grantRoleId) return
-    setGrantLoading(true)
-    try {
-      const res = await fetch(API_ENDPOINTS.SYS_GRANTS, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          principalType: 'DEPT',
-          principalId: grantDept.id,
-          roleId: grantRoleId,
-          enabled: 1,
-        }),
-      })
-      const json = await res.json()
-      if (json.code === 200) {
-        CompanyMessage.success('挂载成功，该部门用户权限已即时生效')
-        setGrantRoleId(undefined)
-        loadGrantedRoles(grantDept.id)
-      } else {
-        CompanyMessage.error(json.message || '挂载失败')
-      }
-    } catch {
-      CompanyMessage.error('挂载失败，请稍后重试')
-    } finally {
-      setGrantLoading(false)
-    }
-  }, [grantDept, grantRoleId, loadGrantedRoles])
-
-  const handleGrantRemove = useCallback(
-    (id: number) => {
-      CompanyModal.confirm({
-        title: '移除挂载角色',
-        content: '该部门下所有用户将失去此角色的权限，确认移除吗？',
-        okText: '移除',
-        okButtonProps: { danger: true },
-        onOk: async () => {
-          try {
-            const res = await fetch(`${API_ENDPOINTS.SYS_GRANTS}/${id}`, { method: 'DELETE' })
-            const json = await res.json()
-            if (json.code === 200) {
-              CompanyMessage.success('移除成功')
-              if (grantDept) loadGrantedRoles(grantDept.id)
-            } else {
-              CompanyMessage.error(json.message || '移除失败')
-            }
-          } catch {
-            CompanyMessage.error('移除失败，请稍后重试')
-          }
-        },
-      })
-    },
-    [grantDept, loadGrantedRoles],
-  )
-
   // ---------- 左树数据 ----------
 
   const treeData = flattenDepts(deptTree)
 
-  const deptDisabledIds = deptEditing ? collectSubtreeIds(deptTree, deptEditing.id) : []
-  const deptTreeSelectData = buildDeptTreeData(deptTree, deptDisabledIds)
+  /** 部门继承所属公司身份（面包屑右侧标签）：公司取自身，部门沿父链向上继承 */
+  const deptIndex = useMemo(() => buildOrgNodeIndex(deptTree), [deptTree])
+  const selectedDept = selectedTreeKey !== ROOT_KEY ? findDeptNode(deptTree, Number(selectedTreeKey)) : null
+  const selectedOrgLevel = selectedDept ? resolveOrgLevel(deptIndex, selectedDept.id) : null
+
+  /** 新增组织（公司/部门）弹窗，与组织管理页共用 /api/sys-depts 接口 */
+  const openOrgCreate = useCallback(() => {
+    orgForm.resetFields()
+    setOrgModalOpen(true)
+  }, [orgForm])
+
+  const submitOrgCreate = useCallback(async () => {
+    try {
+      const values = await orgForm.validateFields()
+      setOrgSubmitting(true)
+      const payload: OrgFormValues = { ...values }
+      // 部门节点不携带身份标签（后端亦强制置空）
+      if (payload.nodeType !== 'COMPANY') payload.orgLevel = undefined
+      const res = await fetch(API_ENDPOINTS.SYS_DEPTS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      if (json.code === 200) {
+        CompanyMessage.success('组织已创建')
+        setOrgModalOpen(false)
+        await loadDeptTree()
+      } else {
+        CompanyMessage.error(json.message || '新增组织失败')
+      }
+    } catch {
+      /* 表单校验失败 */
+    } finally {
+      setOrgSubmitting(false)
+    }
+  }, [orgForm, loadDeptTree])
+
+  const orgParentOptions = useMemo(
+    () => buildOrgParentOptions(deptTree, orgNodeType ?? 'DEPARTMENT'),
+    [deptTree, orgNodeType],
+  )
+
+  const nodeInfoExtra = selectedDept ? (
+    <>
+      <CompanyTag color={selectedDept.nodeType === 'COMPANY' ? 'processing' : 'default'}>
+        {selectedDept.nodeType === 'COMPANY' ? '公司' : '部门'}
+      </CompanyTag>
+      {selectedOrgLevel && ORG_LEVEL_TAG[selectedOrgLevel] ? (
+        <CompanyTag color={ORG_LEVEL_TAG[selectedOrgLevel].color}>{ORG_LEVEL_TAG[selectedOrgLevel].label}</CompanyTag>
+      ) : null}
+    </>
+  ) : null
 
   return (
     <>
@@ -657,17 +505,17 @@ export default function UserManagement() {
         treeSearchPlaceholder="搜索部门名称"
         defaultSelectedKey={ROOT_KEY}
         onTreeSelect={handleTreeSelect}
-        onNodeAdd={(key) => openDeptCreate(Number(key))}
-        onNodeEdit={handleNodeEdit}
-        onNodeDelete={handleNodeDelete}
-        onTreeAdd={() => openDeptCreate(undefined)}
-        treeAddText="新增部门"
-        treeWidth={260}
+        treeAddArea={
+          <>
+            <CompanyButton color="primary" variant="outlined" onClick={openOrgCreate}>
+              新增组织
+            </CompanyButton>
+            <CompanyButton onClick={() => navigate('/organization-management')}>组织管理</CompanyButton>
+          </>
+        }
+        nodeInfoExtra={nodeInfoExtra}
         toolbarRightExtra={
           <Space>
-            <CompanyButton disabled={selectedDeptKey === ROOT_KEY} onClick={openGrantModal}>
-              部门挂角色
-            </CompanyButton>
             <CompanyButton type="primary" onClick={openCreate}>
               新增用户
             </CompanyButton>
@@ -680,7 +528,7 @@ export default function UserManagement() {
         actionColumn={{
           width: 200,
           title: '操作',
-          render: (record: UserRecord, _index: number) => (
+          render: (record: UserRecord) => (
             <ActionCell
               buttons={[
                 { key: 'detail', label: '详情', onClick: () => navigate(`/user-management/${record.id}`) },
@@ -718,17 +566,17 @@ export default function UserManagement() {
             label="用户名"
             rules={[{ required: true, message: '请输入' }]}
           >
-            <Input placeholder="请输入" maxLength={50} />
+            <CompanyInput placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item
             name="nickname"
             label="昵称"
             rules={[{ required: true, message: '请输入' }]}
           >
-            <Input placeholder="请输入" maxLength={50} />
+            <CompanyInput placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item name="realName" label="真实姓名">
-            <Input placeholder="请输入" maxLength={50} />
+            <CompanyInput placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item
             name="password"
@@ -736,10 +584,10 @@ export default function UserManagement() {
             rules={editingId === null ? [{ required: true, message: '请输入' }] : []}
             extra={editingId !== null ? '留空则不修改密码' : '默认密码 123123，可修改'}
           >
-            <Input.Password placeholder="请输入" maxLength={50} />
+            <CompanyInput.Password placeholder="请输入" maxLength={50} />
           </Form.Item>
           <Form.Item name="deptId" label="所属部门">
-            <TreeSelect
+            <CompanyTreeSelect
               treeData={buildDeptTreeData(deptTree)}
               placeholder="请选择"
               allowClear
@@ -751,7 +599,7 @@ export default function UserManagement() {
             label="角色"
             rules={[{ required: true, message: '请选择' }]}
           >
-            <Select
+            <CompanySelect
               mode="multiple"
               placeholder="请选择"
               onChange={(values) => setSelectedRoleIds(values as number[])}
@@ -760,16 +608,16 @@ export default function UserManagement() {
             />
           </Form.Item>
           <Form.Item name="phone" label="手机号">
-            <Input placeholder="请输入手机号" maxLength={20} />
+            <CompanyInput placeholder="请输入手机号" maxLength={20} />
           </Form.Item>
           <Form.Item name="email" label="邮箱">
-            <Input placeholder="请输入邮箱" maxLength={100} />
+            <CompanyInput placeholder="请输入邮箱" maxLength={100} />
           </Form.Item>
           <Form.Item name="status" label="状态">
-            <Radio.Group>
-              <Radio value={1}>启用</Radio>
-              <Radio value={0}>禁用</Radio>
-            </Radio.Group>
+            <CompanyRadio.Group>
+              <CompanyRadio value={1}>启用</CompanyRadio>
+              <CompanyRadio value={0}>禁用</CompanyRadio>
+            </CompanyRadio.Group>
           </Form.Item>
         </Form>
       </CompanyDrawer>
@@ -790,96 +638,48 @@ export default function UserManagement() {
         }
       >
         {allDomains.length === 0 ? (
-          <span style={{ color: 'rgba(0,0,0,0.45)' }}>暂无可分配的域</span>
+          <span style={{ color: token.colorTextTertiary }}>暂无可分配的域</span>
         ) : (
           <>
-            <Checkbox.Group
+            <CompanyCheckbox.Group
               value={selectedDomainIds}
               onChange={(values) => setSelectedDomainIds(values as number[])}
               style={{ width: '100%' }}
             >
-              <Space direction="vertical" style={{ width: '100%' }}>
+              <Space orientation="vertical" style={{ width: '100%' }}>
                 {allDomains.map((domain) => (
-                  <Checkbox key={domain.id} value={domain.id}>
+                  <CompanyCheckbox key={domain.id} value={domain.id}>
                     {domain.domainName}
-                    <span style={{ color: 'rgba(0,0,0,0.45)', marginLeft: 8 }}>
+                    <span style={{ color: token.colorTextTertiary, marginLeft: 8 }}>
                       ({domain.domainKey})
                     </span>
-                  </Checkbox>
+                  </CompanyCheckbox>
                 ))}
               </Space>
-            </Checkbox.Group>
-            <div style={{ marginTop: 16, borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: 12 }}>
+            </CompanyCheckbox.Group>
+            <div style={{ marginTop: 16, borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
               <div style={{ marginBottom: 8 }}>新增域授权期限</div>
-              <Radio.Group
+              <CompanyRadio.Group
                 value={domainExpireDays ?? 'permanent'}
                 onChange={(e) =>
                   setDomainExpireDays(e.target.value === 'permanent' ? undefined : e.target.value)
                 }
               >
-                <Space direction="vertical">
-                  <Radio value="permanent">永久</Radio>
-                  <Radio value={1}>1 天（临时）</Radio>
-                  <Radio value={7}>7 天（临时）</Radio>
-                  <Radio value={15}>15 天（临时）</Radio>
-                  <Radio value={30}>30 天（临时）</Radio>
+                <Space orientation="vertical">
+                  <CompanyRadio value="permanent">永久</CompanyRadio>
+                  <CompanyRadio value={1}>1 天（临时）</CompanyRadio>
+                  <CompanyRadio value={7}>7 天（临时）</CompanyRadio>
+                  <CompanyRadio value={15}>15 天（临时）</CompanyRadio>
+                  <CompanyRadio value={30}>30 天（临时）</CompanyRadio>
                 </Space>
-              </Radio.Group>
-              <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginTop: 8 }}>
+              </CompanyRadio.Group>
+              <div style={{ color: token.colorTextTertiary, fontSize: 12, marginTop: 8 }}>
                 期限仅对本次新增的域生效，已有授权保持不变；临时授权到期后次日自动回收。
               </div>
             </div>
           </>
         )}
       </CompanyDrawer>
-
-      <CompanyModal
-        title={deptEditing ? '编辑部门' : deptParentId ? '新增子部门' : '新增部门'}
-        open={deptModalVisible}
-        onCancel={() => setDeptModalVisible(false)}
-        onOk={handleDeptSubmit}
-        confirmLoading={deptSaving}
-        destroyOnHidden
-      >
-        <Form form={deptForm} layout="vertical">
-          <Form.Item
-            name="deptName"
-            label="部门名称"
-            rules={[{ required: true, message: '请输入' }]}
-          >
-            <Input placeholder="请输入" maxLength={50} />
-          </Form.Item>
-          <Form.Item name="deptCode" label="部门编码">
-            <Input placeholder="请输入" maxLength={50} />
-          </Form.Item>
-          <Form.Item name="parentId" label="上级部门">
-            <TreeSelect
-              treeData={deptTreeSelectData}
-              placeholder={deptEditing ? '不选则为顶级部门' : '不选则为顶级部门'}
-              allowClear
-              treeDefaultExpandAll
-            />
-          </Form.Item>
-          <Form.Item name="leaderUserId" label="部门负责人">
-            <Select
-              placeholder="请选择"
-              options={leaderOptions}
-              showSearch
-              optionFilterProp="label"
-              allowClear
-            />
-          </Form.Item>
-          <Form.Item name="sortOrder" label="排序">
-            <InputNumber min={0} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Radio.Group>
-              <Radio value={1}>启用</Radio>
-              <Radio value={0}>禁用</Radio>
-            </Radio.Group>
-          </Form.Item>
-        </Form>
-      </CompanyModal>
 
       <CompanyModal
         title="密码已重置"
@@ -903,7 +703,7 @@ export default function UserManagement() {
         }
       >
         {resetPwdInfo && (
-          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
             <div>
               用户 <strong>{resetPwdInfo.username}</strong> 的新密码为：
             </div>
@@ -915,14 +715,14 @@ export default function UserManagement() {
                 letterSpacing: 2,
                 textAlign: 'center',
                 padding: '12px 0',
-                background: 'rgba(0,0,0,0.04)',
+                background: token.colorFillQuaternary,
                 borderRadius: 8,
                 userSelect: 'all',
               }}
             >
               {resetPwdInfo.password}
             </div>
-            <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+            <div style={{ color: token.colorTextTertiary, fontSize: 12 }}>
               请立即复制并告知用户，此弹窗关闭后无法再次查看。
             </div>
           </Space>
@@ -930,60 +730,65 @@ export default function UserManagement() {
       </CompanyModal>
 
       <CompanyModal
-        title={grantDept ? `部门挂角色 — ${grantDept.deptName}` : '部门挂角色'}
-        open={grantVisible}
-        onCancel={() => setGrantVisible(false)}
-        footer={null}
-        destroyOnHidden
+        title="新增组织"
+        open={orgModalOpen}
+        confirmLoading={orgSubmitting}
+        onOk={submitOrgCreate}
+        onCancel={() => setOrgModalOpen(false)}
+        okText="确定"
+        cancelText="取消"
+        width={480}
       >
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          <Select
-            style={{ flex: 1 }}
-            value={grantRoleId}
-            onChange={(v) => setGrantRoleId(v)}
-            placeholder="请选择要挂载的角色"
-            options={roleList.map((r) => ({ label: r.roleName, value: r.id }))}
-            allowClear
-          />
-          <CompanyButton
-            type="primary"
-            loading={grantLoading}
-            disabled={!grantRoleId}
-            onClick={handleGrantAdd}
+        <Form form={orgForm} layout="vertical" initialValues={{ nodeType: 'DEPARTMENT', status: 1 }}>
+          <Form.Item name="nodeType" label="节点类型" rules={[{ required: true, message: '请选择' }]}>
+            <CompanyRadio.Group
+              onChange={() => {
+                // 切换类型后上级节点需重选（公司挂根/公司，部门挂公司或部门）
+                if (orgForm.getFieldValue('parentId') === 0) {
+                  orgForm.setFieldsValue({ parentId: undefined })
+                }
+              }}
+            >
+              <CompanyRadio value="DEPARTMENT">部门</CompanyRadio>
+              <CompanyRadio value="COMPANY">公司</CompanyRadio>
+            </CompanyRadio.Group>
+          </Form.Item>
+          <Form.Item name="parentId" label="上级节点" rules={[{ required: true, message: '请选择' }]}>
+            <CompanyTreeSelect
+              treeData={orgParentOptions}
+              placeholder="请选择"
+              treeDefaultExpandAll
+            />
+          </Form.Item>
+          <Form.Item name="deptName" label="名称" rules={[{ required: true, message: '请输入' }]}>
+            <CompanyInput placeholder="请输入" maxLength={50} />
+          </Form.Item>
+          <Form.Item name="deptCode" label="编码" rules={[{ required: true, message: '请输入' }]}>
+            <CompanyInput placeholder="请输入" maxLength={50} />
+          </Form.Item>
+          <Form.Item
+            noStyle
+            shouldUpdate={(cur, prev) => cur.nodeType !== prev.nodeType}
           >
-            添加
-          </CompanyButton>
-        </div>
-        {grantedRoles.length === 0 ? (
-          <div style={{ color: 'rgba(0,0,0,0.45)', padding: '8px 0' }}>该部门暂未挂载角色</div>
-        ) : (
-          <Space direction="vertical" size={8} style={{ width: '100%' }}>
-            {grantedRoles.map((g) => (
-              <div
-                key={g.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '6px 8px',
-                  border: '1px solid rgba(0,0,0,0.08)',
-                  borderRadius: 6,
-                }}
-              >
-                <Space size={8}>
-                  <CompanyTag color={g.enabled ? 'processing' : 'default'}>{g.roleName}</CompanyTag>
-                  {!g.enabled && <span style={{ color: 'rgba(0,0,0,0.45)' }}>已停用</span>}
-                </Space>
-                <CompanyButton size="small" onClick={() => handleGrantRemove(g.id)}>
-                  移除
-                </CompanyButton>
-              </div>
-            ))}
-          </Space>
-        )}
-        <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginTop: 12 }}>
-          挂载的角色自动授予该部门全部用户（含后续加入的用户），移除后立即失效
-        </div>
+            {({ getFieldValue }) =>
+              getFieldValue('nodeType') === 'COMPANY' ? (
+                <Form.Item name="orgLevel" label="身份标签" rules={[{ required: true, message: '请选择' }]}>
+                  <CompanySelect
+                    placeholder="请选择"
+                    options={Object.entries(ORG_LEVEL_TAG).map(([value, t]) => ({ value, label: t.label }))}
+                    allowClear
+                  />
+                </Form.Item>
+              ) : null
+            }
+          </Form.Item>
+          <Form.Item name="status" label="状态">
+            <CompanyRadio.Group>
+              <CompanyRadio value={1}>启用</CompanyRadio>
+              <CompanyRadio value={0}>禁用</CompanyRadio>
+            </CompanyRadio.Group>
+          </Form.Item>
+        </Form>
       </CompanyModal>
     </>
   )

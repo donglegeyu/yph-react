@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Dropdown } from 'antd'
 import {
   CompanyButton,
   CompanyCard,
   CompanyCol,
   CompanyDonutChart,
+  CompanyDropdown,
   CompanyLineChart,
   CompanyMessage,
   CompanyRow,
@@ -141,7 +141,7 @@ export default function ApprovalStats() {
       {/* 筛选条：样式对齐首页销售数据视图（橙色下拉 + 竖线分隔） */}
       <div className="stats-filters">
         <div className="filters-left">
-          <Dropdown
+          <CompanyDropdown
             menu={{
               items: [
                 { key: 'all', label: '全部公司' },
@@ -157,11 +157,11 @@ export default function ApprovalStats() {
             }}
             trigger={['click']}
           >
-            <span className="company-name">
+            <CompanyButton type="text" className="company-name">
               {companyLabel} <DownOutlined />
-            </span>
-          </Dropdown>
-          <Dropdown
+            </CompanyButton>
+          </CompanyDropdown>
+          <CompanyDropdown
             menu={{
               items: PERIOD_OPTIONS.map((p) => ({ key: p.key, label: p.label })),
               onClick: ({ key }) => {
@@ -174,7 +174,7 @@ export default function ApprovalStats() {
             <CompanyButton type="link" className="filter-dropdown">
               {periodLabel} <DownOutlined />
             </CompanyButton>
-          </Dropdown>
+          </CompanyDropdown>
         </div>
       </div>
 

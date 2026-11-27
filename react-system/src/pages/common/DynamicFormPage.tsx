@@ -126,12 +126,12 @@ function DynamicFormPageInner() {
     }
     fetchDynamicQuery({
       table: schema.tableName,
-      current: 1,
-      size: 1,
+      pageNum: 1,
+      pageSize: 1,
       filter: `id:eq:${id}`,
     })
       .then((res) => {
-        const record = res.code === 200 ? res.data?.records?.[0] : undefined
+        const record = res.code === 200 ? res.data?.list?.[0] : undefined
         if (record) {
           // 后端记录 key 是 dbColumn（snake_case）→ 转成 fieldKey 回填表单
           setFormValues(mapRecordToFront(record, columnKeyMap) as FormValues)

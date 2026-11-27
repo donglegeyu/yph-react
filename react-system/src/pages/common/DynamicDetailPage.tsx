@@ -102,14 +102,14 @@ function DynamicDetailPageInner() {
     }
     fetchDynamicQuery({
       table: schema.tableName,
-      current: 1,
-      size: 100,
+      pageNum: 1,
+      pageSize: 100,
       filter: `id:eq:${id}`,
     })
       .then((res) => {
-        if (res.code === 200 && res.data?.records?.length) {
+        if (res.code === 200 && res.data?.list?.length) {
           // 后端记录 key 是 dbColumn（snake_case）→ 转成 fieldKey 供详情渲染
-          setRecord(mapRecordToFront(res.data.records[0], columnKeyMap))
+          setRecord(mapRecordToFront(res.data.list[0], columnKeyMap))
         } else {
           setRecord(buildMockRecords(validFields, 1)[0] ?? {})
         }

@@ -46,8 +46,8 @@ export function useListData<T = any>(options: UseListDataOptions<T>) {
 
   function buildQueryString(params?: Record<string, any>): string {
     const queryParams = new URLSearchParams()
-    queryParams.append('current', String(pagination.current))
-    queryParams.append('size', String(pagination.pageSize))
+    queryParams.append('pageNum', String(pagination.current))
+    queryParams.append('pageSize', String(pagination.pageSize))
     const filters = params || filterParams
     Object.entries(filters).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') {
@@ -78,10 +78,11 @@ export function useListData<T = any>(options: UseListDataOptions<T>) {
       if (json.data) {
         if (Array.isArray(json.data)) {
           records = transformResponse ? transformResponse(json.data) : json.data
-        } else if (json.data.records) {
-          records = transformResponse ? transformResponse(json.data.records) : json.data.records
+        } else if (json.data.list) {
+          records = transformResponse ? transformResponse(json.data.list) : json.data.list
+          // 全量返回设计：后端 total 恒为 0，用 records.length 兜底让「共 N 条」与本地切片一致
           if (json.data.total !== undefined) {
-            setPaginationState((prev) => ({ ...prev, total: json.data.total }))
+            setPaginationState((prev) => ({ ...prev, total: json.data.total || records.length }))
           }
         } else {
           records = transformResponse ? transformResponse(json.data) : [json.data]
@@ -90,9 +91,7 @@ export function useListData<T = any>(options: UseListDataOptions<T>) {
       setDataSource(records)
       if (json.total !== undefined) {
         setPaginationState((prev) => ({ ...prev, total: json.total }))
-      } else if (json.data?.records && json.data.total !== undefined) {
-        setPaginationState((prev) => ({ ...prev, total: json.data.total }))
-      } else if (paginationRef.current.total === 0) {
+      } else if (paginationRef.current.total === 0 && json.data?.total === undefined) {
         setPaginationState((prev) => ({ ...prev, total: records.length }))
       }
       if (onSuccess) onSuccess(records)

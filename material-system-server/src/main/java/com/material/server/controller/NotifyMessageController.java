@@ -25,14 +25,14 @@ public class NotifyMessageController {
     /** 当前用户收件箱分页 */
     @GetMapping("/my")
     public Result<PageResult<NotifyMessage>> my(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) Integer readStatus) {
         UserContext.JwtUser user = UserContext.get();
         if (user == null || user.userId() == null) {
             return Result.error(401, "未登录");
         }
-        Page<NotifyMessage> page = new Page<>(current, size);
+        Page<NotifyMessage> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotifyMessage> query = new LambdaQueryWrapper<>();
         query.eq(NotifyMessage::getUserId, user.userId());
         if (readStatus != null) {

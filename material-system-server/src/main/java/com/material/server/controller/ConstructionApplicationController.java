@@ -19,14 +19,14 @@ public class ConstructionApplicationController {
 
     @GetMapping
     public Result<PageResult<ConstructionApplication>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String applicationNo,
             @RequestParam(required = false) String constructionName,
             @RequestParam(required = false) String applicant,
             @RequestParam(required = false) String status) {
 
-        Page<ConstructionApplication> page = new Page<>(current, size);
+        Page<ConstructionApplication> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<ConstructionApplication> query = new LambdaQueryWrapper<>();
         if (applicationNo != null && !applicationNo.isEmpty()) {
             query.like(ConstructionApplication::getApplicationNo, applicationNo);

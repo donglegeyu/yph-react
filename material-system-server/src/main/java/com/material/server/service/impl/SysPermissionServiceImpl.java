@@ -1,6 +1,8 @@
 package com.material.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.material.server.dto.DeptPermissionVO;
+import com.material.server.dto.RolePermissionVO;
 import com.material.server.dto.UserPermissionVO;
 import com.material.server.entity.*;
 import com.material.server.mapper.*;
@@ -21,6 +23,7 @@ public class SysPermissionServiceImpl implements SysPermissionService {
     private final SysUserRoleMapper sysUserRoleMapper;
     private final SysRoleMenuMapper sysRoleMenuMapper;
     private final SysRoleDeptMapper sysRoleDeptMapper;
+    private final SysGrantMapper sysGrantMapper;
     private final NavMenuMapper navMenuMapper;
 
     private static final Map<Integer, String> DATA_SCOPE_DESC = Map.of(
@@ -158,6 +161,163 @@ public class SysPermissionServiceImpl implements SysPermissionService {
         vo.setMenus(menuTree);
 
         return vo;
+    }
+
+    @Override
+    public RolePermissionVO getRolePermissions(Long roleId) {
+        SysRole role = sysRoleMapper.selectById(roleId);
+        if (role == null) {
+            return null;
+        }
+
+        RolePermissionVO vo = new RolePermissionVO();
+        vo.setRoleId(role.getId());
+        vo.setRoleName(role.getRoleName());
+        vo.setRoleCode(role.getRoleCode());
+        vo.setStatus(role.getStatus());
+        vo.setType(role.getType());
+
+        // 数据范围（单角色）
+        UserPermissionVO.DataScopeInfo scopeInfo = new UserPermissionVO.DataScopeInfo();
+        Integer scope = role.getDataScope() == null ? 5 : role.getDataScope();
+        scopeInfo.setType(scope);
+        scopeInfo.setDescription(DATA_SCOPE_DESC.getOrDefault(scope, "未知"));
+        fillCustomDepts(scopeInfo, scope, Collections.singletonList(roleId));
+        vo.setDataScope(scopeInfo);
+
+        // 菜单 + 权限标识
+        List<Long> menuIds = getRoleMenuIds(roleId);
+        if (menuIds.isEmpty()) {
+            vo.setMenus(Collections.emptyList());
+            vo.setPermissions(Collections.emptyList());
+            return vo;
+        }
+        List<NavMenu> menus = navMenuMapper.selectBatchIds(menuIds);
+        vo.setPermissions(extractPerms(menus));
+        vo.setMenus(buildMenuTree(menus));
+        return vo;
+    }
+
+    @Override
+    public DeptPermissionVO getDeptPermissions(Long deptId) {
+        SysDept dept = sysDeptMapper.selectById(deptId);
+        if (dept == null) {
+            return null;
+        }
+
+        DeptPermissionVO vo = new DeptPermissionVO();
+        vo.setDeptId(dept.getId());
+        vo.setDeptName(dept.getDeptName());
+        vo.setDeptCode(dept.getDeptCode());
+        vo.setStatus(dept.getStatus());
+
+        // 部门被授予的角色（sys_grant：DEPT 主体，仅 enabled=1）
+        LambdaQueryWrapper<SysGrant> gQuery = new LambdaQueryWrapper<>();
+        gQuery.eq(SysGrant::getPrincipalType, "DEPT")
+                .eq(SysGrant::getPrincipalId, deptId)
+                .eq(SysGrant::getEnabled, 1);
+        List<Long> roleIds = sysGrantMapper.selectList(gQuery).stream()
+                .map(SysGrant::getRoleId)
+                .distinct()
+                .collect(Collectors.toList());
+        List<SysRole> roles = roleIds.isEmpty() ? Collections.emptyList() : sysRoleMapper.selectBatchIds(roleIds);
+        if (roles.isEmpty()) {
+            vo.setRoles(Collections.emptyList());
+            vo.setMenus(Collections.emptyList());
+            vo.setPermissions(Collections.emptyList());
+            return vo;
+        }
+
+        // 每角色权限概要 + 聚合（菜单并集 / perms 并集 / 数据范围取最大）
+        List<DeptPermissionVO.GrantedRole> grantedRoles = new ArrayList<>();
+        Set<Long> allMenuIds = new LinkedHashSet<>();
+        Set<String> allPerms = new LinkedHashSet<>();
+        for (SysRole role : roles) {
+            DeptPermissionVO.GrantedRole gr = new DeptPermissionVO.GrantedRole();
+            gr.setId(role.getId());
+            gr.setRoleName(role.getRoleName());
+            gr.setRoleCode(role.getRoleCode());
+            gr.setStatus(role.getStatus());
+            Integer scope = role.getDataScope() == null ? 5 : role.getDataScope();
+            gr.setDataScope(scope);
+            gr.setScopeDescription(DATA_SCOPE_DESC.getOrDefault(scope, "未知"));
+
+            List<Long> menuIds = getRoleMenuIds(role.getId());
+            gr.setMenuCount(menuIds.size());
+            List<String> perms;
+            if (menuIds.isEmpty()) {
+                perms = Collections.emptyList();
+            } else {
+                List<NavMenu> menus = navMenuMapper.selectBatchIds(menuIds);
+                perms = extractPerms(menus);
+                allMenuIds.addAll(menuIds);
+            }
+            gr.setPermissions(perms);
+            gr.setPermCount(perms.size());
+            allPerms.addAll(perms);
+            grantedRoles.add(gr);
+        }
+        vo.setRoles(grantedRoles);
+
+        // 聚合数据范围
+        int minScope = roles.stream()
+                .map(r -> r.getDataScope() == null ? 5 : r.getDataScope())
+                .min(Comparator.comparingInt(this::scopePriority))
+                .orElse(5);
+        UserPermissionVO.DataScopeInfo aggScope = new UserPermissionVO.DataScopeInfo();
+        aggScope.setType(minScope);
+        aggScope.setDescription(DATA_SCOPE_DESC.getOrDefault(minScope, "未知"));
+        fillCustomDepts(aggScope, minScope, roleIds);
+        vo.setDataScope(aggScope);
+
+        // 聚合菜单树 + 权限标识
+        if (allMenuIds.isEmpty()) {
+            vo.setMenus(Collections.emptyList());
+            vo.setPermissions(Collections.emptyList());
+        } else {
+            List<NavMenu> menus = navMenuMapper.selectBatchIds(new ArrayList<>(allMenuIds));
+            vo.setPermissions(new ArrayList<>(allPerms));
+            vo.setMenus(buildMenuTree(menus));
+        }
+        return vo;
+    }
+
+    private List<Long> getRoleMenuIds(Long roleId) {
+        LambdaQueryWrapper<SysRoleMenu> rmQuery = new LambdaQueryWrapper<>();
+        rmQuery.eq(SysRoleMenu::getRoleId, roleId);
+        return sysRoleMenuMapper.selectList(rmQuery).stream()
+                .map(SysRoleMenu::getMenuId)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    private List<String> extractPerms(List<NavMenu> menus) {
+        return menus.stream()
+                .map(NavMenu::getPerms)
+                .filter(Objects::nonNull)
+                .filter(p -> !p.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /** 自定义部门（dataScope=2）时填充可见部门；自定义时聚合 roleIds 对应的全部 deptIds */
+    private void fillCustomDepts(UserPermissionVO.DataScopeInfo scopeInfo, int scope, List<Long> roleIds) {
+        if (scope != 2 || roleIds.isEmpty()) {
+            scopeInfo.setDeptIds(Collections.emptyList());
+            scopeInfo.setDeptNames(Collections.emptyList());
+            return;
+        }
+        LambdaQueryWrapper<SysRoleDept> rdQuery = new LambdaQueryWrapper<>();
+        rdQuery.in(SysRoleDept::getRoleId, roleIds);
+        List<Long> deptIds = sysRoleDeptMapper.selectList(rdQuery).stream()
+                .map(SysRoleDept::getDeptId)
+                .distinct()
+                .collect(Collectors.toList());
+        scopeInfo.setDeptIds(deptIds);
+        scopeInfo.setDeptNames(deptIds.isEmpty() ? Collections.emptyList()
+                : sysDeptMapper.selectBatchIds(deptIds).stream()
+                        .map(SysDept::getDeptName)
+                        .collect(Collectors.toList()));
     }
 
     private int scopePriority(int scope) {

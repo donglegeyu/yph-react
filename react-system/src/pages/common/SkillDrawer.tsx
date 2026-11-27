@@ -52,7 +52,7 @@ export default function SkillDrawer({
         const res = await fetch(`${API_ENDPOINTS.SKILLS}?pageNum=1&pageSize=1000`)
         const json = await res.json()
         if (cancelled) return
-        const list = (json.data?.records || json.data || []) as Array<{ skillName: string }>
+        const list = (json.data?.list || json.data || []) as Array<{ skillName: string }>
         const names = list
           .map((item) => item.skillName)
           .filter(Boolean)

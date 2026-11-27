@@ -12,7 +12,7 @@ ok()   { echo "  $GREEN  $1"; }
 bad()  { echo "  $RED  $1"; NOK=$((NOK+1)); }
 tip()  { echo "        $WARN $1"; }
 
-echo "== 逸品汇开发环境体检 $(date '+%H:%M:%S') =="
+echo "== 壹品慧开发环境体检 $(date '+%H:%M:%S') =="
 
 # --- 前端 Vite (3001) ---
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:3001 2>/dev/null)

@@ -1,0 +1,9 @@
+// 权限查询页：内部滚动区滚动条平时隐藏、hover 才显示（对齐组件库 DetailPageTemplate .dpt-scroll 行为）
+.permission-query-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+
+  &:hover {
+    scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+  }
+}

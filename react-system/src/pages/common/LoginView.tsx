@@ -7,13 +7,14 @@ import {
 } from '@donglegeyu/company-ui'
 import { message as messageStatic } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import logoUrl from '@/assets/logo-login.svg'
 import img260 from '@/assets/images/login/260@1x.png'
 import img300 from '@/assets/images/login/300@1x.png'
 import img396 from '@/assets/images/login/396@1x.png'
 import { API_ENDPOINTS } from '@/constants/api'
 import { post } from '@/utils/request'
+import { clearSessionCaches, upsertCurrentAccount } from '@/utils/accounts'
 import { useAppStore } from '@/store/app'
 import type { LoginResult } from '@/types'
 import './LoginView.scss'
@@ -38,7 +39,6 @@ interface LoginFormValues {
 }
 
 export default function LoginView() {
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const setUserInfo = useAppStore((s) => s.setUserInfo)
   const setPermissions = useAppStore((s) => s.setPermissions)
@@ -111,11 +111,13 @@ export default function LoginView() {
       localStorage.removeItem('login:user')
       setUserInfo({ id, username: uname, nickname, realName })
       setPermissions(perms ?? [])
+      // 多账号：清上一账号会话缓存（页签/收藏/菜单/域状态），写入/更新本账号快照
+      clearSessionCaches()
+      upsertCurrentAccount()
       messageApi.success('登录成功')
       const redirect = searchParams.get('redirect')
-      navigate(redirect ? decodeURIComponent(redirect) : '/home', {
-        replace: true,
-      })
+      // 整页跳转重置全部内存态：旧账号的页签/菜单状态不可带入新账号会话
+      window.location.assign(redirect ? decodeURIComponent(redirect) : '/home')
     } catch (error) {
       const msg =
         error instanceof Error

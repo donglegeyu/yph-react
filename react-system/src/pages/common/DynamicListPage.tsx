@@ -56,7 +56,7 @@ export default function DynamicListPage() {
         if (res.code === 200 && res.data) {
           setSchema(res.data)
           if (res.data.pageName) {
-            document.title = `${res.data.pageName} - 逸品汇`
+            document.title = `${res.data.pageName} - 壹品慧`
           }
           // 没有 tableName 或树形模式 → 直接走 mock 兜底
           if (!res.data.tableName || res.data.treeConfig.enabled) {
@@ -132,8 +132,8 @@ export default function DynamicListPage() {
     setLoading(true)
     fetchDynamicQuery({
       table: schema.tableName,
-      current,
-      size: pageSize,
+      pageNum: current,
+      pageSize,
       filter: filter || undefined,
       orderBy,
     })
@@ -141,7 +141,7 @@ export default function DynamicListPage() {
         if (cancelled) return
         if (res.code === 200 && res.data) {
           // 后端记录 key 是 dbColumn（snake_case）→ 转成 fieldKey 供表格渲染
-          setRecords((res.data.records || []).map((r) => mapRecordToFront(r, columnKeyMap)))
+          setRecords((res.data.list || []).map((r) => mapRecordToFront(r, columnKeyMap)))
           setTotal(res.data.total || 0)
         } else {
           // 数据表还没建（建表脚本未放入/后端未重启）→ 显示引导空态，不回退 mock

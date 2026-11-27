@@ -9,7 +9,7 @@ import java.util.List;
 
 public interface SysDomainService extends IService<SysDomain> {
 
-    IPage<SysDomain> page(Page<SysDomain> page, String domainName, Integer status);
+    IPage<SysDomain> page(Page<SysDomain> page, String domainName, String domainKey, Integer status);
 
     SysDomain create(SysDomain domain);
 

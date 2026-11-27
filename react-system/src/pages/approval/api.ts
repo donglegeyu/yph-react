@@ -8,10 +8,10 @@ export function fmtTime(value?: string | null): string {
 }
 
 export interface PageData<T> {
-  records: T[]
+  list: T[]
   total: number
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
 }
 
 export interface TaskItem {
@@ -19,9 +19,14 @@ export interface TaskItem {
   taskName: string
   processInstanceId: string
   processName: string | null
+  businessName: string | null
   title: string | null
   applicantName: string | null
+  applicantDeptName: string | null
   createTime: string | null
+  startTime: string | null
+  prevTaskName: string | null
+  prevOperatorName: string | null
 }
 
 export interface TaskTimelineItem {
@@ -32,6 +37,13 @@ export interface TaskTimelineItem {
   time: string | null
 }
 
+/** 驳回可选目标（nodeKey 为 __start__ 表示退回发起人） */
+export interface RejectTarget {
+  nodeKey: string
+  nodeName: string | null
+  operators: string | null
+}
+
 export interface TaskDetail {
   taskId: string
   taskName: string
@@ -39,12 +51,18 @@ export interface TaskDetail {
   processName: string | null
   title: string | null
   businessNo: string | null
+  businessType: string | null
+  businessId: number | null
   applicantId: number | null
   applicantName: string | null
   status: string | null
   formData: string | null
   createTime: string | null
   timeline: TaskTimelineItem[]
+  rejectTargets?: RejectTarget[]
+  nodeChain?: FlowNodeItem[]
+  ccUsers?: CcUserItem[]
+  currentNodes?: CurrentNode[]
 }
 
 export interface InstanceItem {
@@ -80,7 +98,25 @@ export interface ProcessDefItem {
 export interface CurrentNode {
   nodeKey: string
   nodeName: string | null
+  /** 处理人 userId；或签候选人/会签多实例时为逗号分隔多值 */
   assigneeId: string | null
+}
+
+/** 流程图节点：done 已处理 / active 审批中 / pending 未到达 / rejected 已驳回 */
+export interface FlowNodeItem {
+  nodeKey: string
+  nodeName: string | null
+  status: 'done' | 'active' | 'pending' | 'rejected'
+  handlers: string[]
+  time: string | null
+  durationMs: number | null
+  /** 节点最近一次操作的审批意见（未操作为空） */
+  comment?: string | null
+}
+
+export interface CcUserItem {
+  id: number
+  name: string | null
 }
 
 export interface InstanceDetail {
@@ -88,12 +124,17 @@ export interface InstanceDetail {
   processName: string | null
   title: string | null
   businessNo: string | null
+  businessType: string | null
+  businessId: number | null
+  applicantName: string | null
   status: string
   formData: string | null
   startTime: string | null
   endTime: string | null
   currentNodes: CurrentNode[]
   timeline: TaskTimelineItem[]
+  nodeChain?: FlowNodeItem[]
+  ccUsers?: CcUserItem[]
 }
 
 export interface CcItem {
@@ -120,6 +161,12 @@ export interface SysUserOption {
   value: number
 }
 
+export interface SysRoleItem {
+  id: number
+  roleName: string
+  roleCode: string
+}
+
 /** 审批实例状态展示元数据（列表 Tag 与详情抽屉共用），取值来自 appr_business_link.status */
 export const INSTANCE_STATUS_META: Record<
   string,
@@ -135,6 +182,7 @@ export const INSTANCE_STATUS_META: Record<
 export function actionText(action: string | null): string {
   if (action === 'approve') return '同意'
   if (action === 'reject') return '驳回'
+  if (action === 'reject_back') return '退回节点'
   if (action === 'transfer') return '转办'
   if (action === 'add_sign') return '加签'
   return action || '-'
@@ -149,11 +197,11 @@ export function toUserOptions(users: SysUserItem[]): SysUserOption[] {
 }
 
 export async function fetchTodo(params: {
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
   keyword?: string
   applicantName?: string
-  processName?: string
+  businessName?: string
   title?: string
   taskName?: string
   createTimeFrom?: string
@@ -166,17 +214,29 @@ export async function fetchTaskDetail(taskId: string) {
   return get<TaskDetail>(`${BASE}/tasks/${taskId}`)
 }
 
-export async function approveTask(taskId: string, comment: string) {
-  return post<null>(`${BASE}/tasks/${taskId}/approve`, { comment })
+export async function approveTask(
+  taskId: string,
+  comment: string,
+  ccUserIds?: number[],
+  ccUserNames?: string[],
+) {
+  return post<null>(`${BASE}/tasks/${taskId}/approve`, { comment, ccUserIds, ccUserNames })
 }
 
-export async function rejectTask(taskId: string, comment: string) {
-  return post<null>(`${BASE}/tasks/${taskId}/reject`, { comment })
+/** 驳回：targetNodeKey 为空=终止流程；__start__=退回发起人；其余=退回到该节点继续流转 */
+export async function rejectTask(
+  taskId: string,
+  comment: string,
+  targetNodeKey?: string,
+  ccUserIds?: number[],
+  ccUserNames?: string[],
+) {
+  return post<null>(`${BASE}/tasks/${taskId}/reject`, { comment, targetNodeKey, ccUserIds, ccUserNames })
 }
 
 export async function fetchMine(params: {
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
   status?: string
   processName?: string
   title?: string
@@ -190,8 +250,8 @@ export async function fetchMine(params: {
 }
 
 export async function fetchDone(params: {
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
   processName?: string
   title?: string
   myAction?: string
@@ -257,7 +317,11 @@ export interface ProcessDesignItem {
   name: string
   designJson: string | null
   publishedVersion: number
+  /** 最近一次发布成功的时间（ISO 字符串），从未发布为 null */
+  publishTime: string | null
   updateTime: string | null
+  /** 步骤 = 发起人走到结束的步数 - 1（最长路径），未设计为 null */
+  steps: number | null
 }
 
 export async function fetchProcessDesigns() {
@@ -302,8 +366,8 @@ export async function addSignTask(taskId: string, targetId: number, targetName: 
 }
 
 export async function fetchCcMine(params: {
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
   title?: string
   businessNo?: string
   status?: string
@@ -318,9 +382,17 @@ export async function markCcRead(id: number) {
   return post<null>(`${BASE}/cc/${id}/read`, {})
 }
 
-/** 主服务用户列表（转办/加签/抄送选人共用），一次拉取后本地搜索过滤 */
-export async function fetchSysUsers(params: { current?: number; size?: number; username?: string } = {}) {
-  return get<SysUserItem[]>('/api/sys/users', { current: 1, size: 200, ...params })
+/** 主服务用户列表（转办/加签/抄送选人共用），一次拉取后本地搜索过滤。
+ *  SysUserController 返回分页对象 {list, total,...}，此处解包为数组供选人组件直接消费 */
+export async function fetchSysUsers(params: { pageNum?: number; pageSize?: number; username?: string } = {}) {
+  const res = await get<PageData<SysUserItem>>('/api/sys/users', { pageNum: 1, pageSize: 200, ...params })
+  const list = Array.isArray(res.data) ? res.data : (res.data?.list ?? [])
+  return { ...res, data: list }
+}
+
+/** 主服务全部角色列表（multi 审批人来源「指定角色」下拉与节点摘要角色名解析共用） */
+export async function fetchSysRoles() {
+  return get<SysRoleItem[]>('/api/sys/roles/all')
 }
 
 export interface StatsOverview {
@@ -399,6 +471,8 @@ export interface BusinessBindingItem {
   approvalMode: 'required' | 'optional'
   enabled: boolean
   remark: string | null
+  entryPath: string | null
+  titleTemplate: string | null
   updateTime: string | null
 }
 
@@ -423,7 +497,9 @@ export async function saveBusinessBinding(data: {
   processKey?: string | null
   approvalMode: 'required' | 'optional'
   enabled: boolean
+  entryPath?: string | null
   remark?: string | null
+  titleTemplate?: string | null
 }) {
   return post<BusinessBindingItem>(`${BASE}/business-bindings`, data)
 }
@@ -432,7 +508,40 @@ export async function toggleBusinessBinding(id: number, enabled: boolean) {
   return put<null>(`${BASE}/business-bindings/${id}/enabled`, { enabled })
 }
 
+/**
+ * 业务类型可用于申请标题模板的表单字段（key 与业务提交审批的 formData 对齐）。
+ * options：枚举字段候选值编码（逗号分隔项、等号分隔值与标签，如 "self=自采,central=集采"），
+ * 设计器条件分支据此渲染比较值下拉；自由文本/数值字段不携带。
+ */
+export interface BusinessTitleField {
+  key: string
+  label: string
+  options?: string
+}
+
+/** 主服务业务类型选项（fields 为该业务可用于标题模板的表单字段） */
+export interface BusinessTypeOption {
+  value: string
+  label: string
+  fields?: BusinessTitleField[]
+}
+
 /** 主服务已注册回调处理器的业务类型白名单（新增绑定下拉用） */
 export async function fetchRegisteredBusinessTypes() {
-  return get<{ value: string; label: string }[]>('/api/internal/approval-business-types')
+  return get<BusinessTypeOption[]>('/api/internal/approval-business-types')
+}
+
+/** 发起审批入口卡片：白名单 ∪ 绑定配置 + 我的进行中数量 */
+export interface StartEntryItem {
+  businessType: string
+  businessName: string
+  processKey: string | null
+  approvalMode: 'required' | 'optional' | null
+  enabled: boolean
+  entryPath: string | null
+  runningCount: number
+}
+
+export async function fetchStartEntries() {
+  return get<StartEntryItem[]>(`${BASE}/business-bindings/start-entries`)
 }

@@ -79,7 +79,6 @@ interface AppState {
   cancelHideSidebar: () => void
   selectFirstMenu: (key: string) => void
   menusLoaded: boolean
-  loadSidebarPreference: () => Promise<void>
   saveSidebarPreference: (fixed: boolean) => Promise<void>
   saveCurrentDomainState: () => void
   restoreDomainState: (domainId: number) => void
@@ -133,6 +132,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   tabs: uniqueTabs,
   activeTabKey: savedActiveTabKey,
   secondSidebarHovered: false,
+  // 二级栏固定态：读 localStorage 恢复上次选择，未设置时默认固定（常驻）
   secondSidebarFixed: savedSecondSidebarFixed !== 'false',
   isFirstMenuHovering: false,
   aiPanelOpen: false,
@@ -318,7 +318,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   setUnreadCount: (count) => set({ unreadCount: count }),
 
   selectFirstMenu: (key) => {
-    set({ activeFirstMenu: key })
+    // 同批设置目标菜单的父分组展开 keys：expandedKeys 是纯受控 prop、组件库渲染期直接
+    // 生效；若只 set activeFirstMenu、等 AppSidebar 自动展开 effect（passive、paint 后）
+    // 补设，中间会 paint 一帧「分组折叠」——首次切到审批中心时「我的审批/审批管理」子项
+    // 先消失再出现（闪烁）。同批 set 后点击那次 commit 即为最终展开态；最终展开语义与
+    // 自动展开 effect 一致（每次切菜单重置为全展开），仅时机提前
+    const menus = get().secondMenusMap[key] || []
+    const parentKeys = menus.filter((m) => (m.children?.length ?? 0) > 0).map((m) => m.key)
+    set({ activeFirstMenu: key, expandedKeys: parentKeys })
     if (key) {
       localStorage.setItem(STORAGE_KEYS.ACTIVE_FIRST_MENU, key)
     }
@@ -687,6 +694,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   promoteToNav: (firstKey) => {
     const { businessMenus, customNavMenus } = get()
+    // 菜单加载期 customNavMenus 被清空、用户排序尚未从后端取回（fetchMenus 先 set secondMenusMap
+    // 再 await fetchCustomNavMenus，间隙里 TabBar effect 会触发本方法），
+    // 此时不能用 businessMenus 默认列表兜底回写，否则会覆盖用户排好的导航顺序
+    if (!Array.isArray(customNavMenus) || customNavMenus.length === 0) return
     const menu = businessMenus.find((m) => m.key === firstKey)
     if (!menu) return
     const maxVisible = 6
@@ -788,20 +799,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       hideSidebarTimer = null
     }
     set({ secondSidebarHovered: true })
-  },
-
-  loadSidebarPreference: async () => {
-    try {
-      const res = await fetch(`${API_ENDPOINTS.USER_PREFERENCES}?key=sidebarFixed`)
-      const json = await res.json()
-      if (json.code === 200 && json.data !== null) {
-        const fixed = json.data === 'true'
-        set({ secondSidebarFixed: fixed })
-        localStorage.setItem('app:secondSidebarFixed', String(fixed))
-      }
-    } catch {
-      // fallback to localStorage
-    }
   },
 
   saveSidebarPreference: async (fixed) => {

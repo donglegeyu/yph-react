@@ -68,21 +68,21 @@ const statisticCards = [
 ]
 
 const statusMap: Record<string, { text: string; color: string }> = {
-  checked: { text: '已安检', color: 'status-approved' },
-  unchecked: { text: '未安检', color: 'status-rejected' },
-  recheck: { text: '待复检', color: 'status-pending' },
+  checked: { text: '已安检', color: 'success' },
+  unchecked: { text: '未安检', color: 'error' },
+  recheck: { text: '待复检', color: 'warning' },
 }
 
 const visitResultMap: Record<string, { text: string; color: string }> = {
-  home: { text: '到访不遇', color: 'status-rejected' },
-  done: { text: '已完成', color: 'status-approved' },
-  refuse: { text: '拒检', color: 'status-pending' },
+  home: { text: '到访不遇', color: 'error' },
+  done: { text: '已完成', color: 'success' },
+  refuse: { text: '拒检', color: 'warning' },
 }
 
 const dangerLevelMap: Record<string, { text: string; color: string }> = {
-  '1': { text: '一级', color: 'status-rejected' },
-  '2': { text: '二级', color: 'status-pending' },
-  '3': { text: '三级', color: 'status-approved' },
+  '1': { text: '一级', color: 'error' },
+  '2': { text: '二级', color: 'warning' },
+  '3': { text: '三级', color: 'success' },
 }
 
 type FilterFieldType = 'input' | 'select' | 'date'
@@ -293,17 +293,17 @@ export default function SecurityCheckQuery() {
         if (col.key === 'visitResult') {
           const result = visitResultMap[text]
           return result ? (
-            <CompanyTag className={result.color}>{result.text}</CompanyTag>
+            <CompanyTag color={result.color}>{result.text}</CompanyTag>
           ) : (
             <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>
           )
         }
         if (col.key === 'hasDanger') {
           if (text === 'yes' || text === '1') {
-            return <CompanyTag className="status-rejected">是</CompanyTag>
+            return <CompanyTag color="error">是</CompanyTag>
           }
           if (text === 'no' || text === '0') {
-            return <CompanyTag className="status-approved">否</CompanyTag>
+            return <CompanyTag color="success">否</CompanyTag>
           }
           return <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>
         }

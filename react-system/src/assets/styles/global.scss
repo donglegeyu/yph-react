@@ -259,19 +259,6 @@
 
   /* Ant Design 文本/背景色 — 由 ThemeProvider 自动注入 */
 
-  /* 状态色（用于状态标签） */
-  --color-status-pending: #FA541C;
-  --color-status-pending-bg: #FFF2E8;
-  --color-status-pending-border: #FFBB96;
-
-  --color-status-approved: #52C41A;
-  --color-status-approved-bg: #F6FFED;
-  --color-status-approved-border: #B7EB8F;
-
-  --color-status-rejected: #CF1322;
-  --color-status-rejected-bg: #FFF1F0;
-  --color-status-rejected-border: #FFA39E;
-
   /* 辅助色 */
   --color-text-placeholder: rgba(0, 0, 0, 0.25);
   --color-text-disabled-light: #999999;
@@ -338,13 +325,13 @@ body {
   }
 }
 
-/* 图标按钮图标大小 */
+/* 图标按钮图标大小（收窄作用域：仅按钮内图标，避免压扁 Alert/Descriptions 等组件图标） */
 .ant-space-item .ant-btn-icon-only {
   padding: 0 8px !important;
 }
 
-.ant-space-item .anticon {
-  font-size: 14px !important;
+.ant-space-item .ant-btn .anticon {
+  font-size: 14px;
 }
 
 
@@ -450,26 +437,16 @@ body {
   }
 }
 
-/* Ant Design 状态标签颜色优化 - Volcano/Green 色板 */
-.ant-tag.status-pending {
-  background: var(--color-status-pending-bg) !important;
-  border-color: var(--color-status-pending-border) !important;
-  color: var(--color-status-pending) !important;
-  border-radius: 4px;
+/* DetailPageTemplate tags 行内嵌 StatusTag（text 传 ReactNode）时抹平外层壳，
+   仅显示内层语义色标签；内层 margin 置 0 防双倍间距 */
+.dpt-info-tags .ant-tag:has(> .ant-tag) {
+  padding: 0;
+  border: none;
+  background: none;
 }
 
-.ant-tag.status-approved {
-  background: var(--color-status-approved-bg) !important;
-  border-color: var(--color-status-approved-border) !important;
-  color: var(--color-status-approved) !important;
-  border-radius: 4px;
-}
-
-.ant-tag.status-rejected {
-  background: var(--color-status-rejected-bg) !important;
-  border: 1px solid var(--color-status-rejected-border) !important;
-  color: var(--color-status-rejected) !important;
-  border-radius: 4px;
+.dpt-info-tags .ant-tag > .ant-tag {
+  margin-inline-end: 0;
 }
 
 /* 卡片阴影 */
@@ -574,4 +551,13 @@ body {
 .detail-page-template .dpt-page-title,
 .form-page-template .form-page-title {
   background: transparent !important;
+}
+
+/* 消息详情内容里「页面名」跳转链接（MessageCenter renderContentWithLinks 渲染） */
+.inline-page-link {
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }

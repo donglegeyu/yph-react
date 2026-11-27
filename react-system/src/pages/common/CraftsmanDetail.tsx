@@ -6,6 +6,7 @@ import { API_ENDPOINTS } from '@/constants/api'
 import { formatAreaCode } from '@/utils/address'
 import { formatSourceChannel } from '@/constants/sourceChannels'
 import { useStatusMap } from '@/hooks'
+import { StatusTag } from '@/components/StatusTag'
 import { useSmartBack } from '@/hooks/useSmartBack'
 import { DetailSection, DetailGrid, DetailImages, CapabilityTable, type CertificateItem } from './craftsman-detail-shared'
 import './CraftsmanDetail.scss'
@@ -74,15 +75,15 @@ export default function CraftsmanDetail() {
   const navigate = useNavigate()
   const location = useLocation()
   const handleSmartBack = useSmartBack()
-  const { registerStatusMap, getStatusText } = useStatusMap()
+  const { registerStatusMap, getStatusConfig } = useStatusMap()
   const [detail, setDetail] = useState<CraftsmanRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('detail')
 
   useEffect(() => {
     registerStatusMap({
-      1: { text: '启用', color: 'status-approved' },
-      0: { text: '停用', color: 'status-rejected' },
+      1: { text: '启用', color: 'success' },
+      0: { text: '停用', color: 'error' },
     })
   }, [registerStatusMap])
 
@@ -105,15 +106,17 @@ export default function CraftsmanDetail() {
     return () => { cancelled = true }
   }, [id])
 
+  // 状态标签放回 tags 首位（信息卡原有位置），text 传 ReactNode 嵌套 StatusTag，
+  // 与列表页共用 .ant-tag.status-* 语义色，保证两端颜色一致；未注册状态不渲染该标签
   const tags: DetailTagItem[] = useMemo(() => {
     if (!detail) return []
-    const statusVariant = detail.status === 1 ? 'success' : 'default'
+    const statusConfig = getStatusConfig(String(detail.status))
     return [
-      { text: getStatusText(String(detail.status)), variant: statusVariant },
+      ...(statusConfig ? [{ text: <StatusTag config={statusConfig} />, variant: 'default' as const }] : []),
       { text: categoryMap[detail.craftsmanCategory] || detail.craftsmanCategory, variant: 'default' },
       { text: craftsmanTypeMap[detail.craftsmanType] || String(detail.craftsmanType), variant: 'default' },
     ]
-  }, [detail, getStatusText])
+  }, [detail, getStatusConfig])
 
   const infoFields: DetailFieldItem[] = useMemo(() => {
     if (!detail) return []

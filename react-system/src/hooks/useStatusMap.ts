@@ -1,9 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useCallback } from 'react'
 
+/** 状态色：组件库（antd 主题）预设语义色，颜色跟随组件库 token，项目唯一状态色彩源 */
+export type StatusTagColor = 'success' | 'processing' | 'error' | 'warning' | 'default'
+
 export interface StatusConfig {
   text: string
-  color: string
+  color: StatusTagColor
   [key: string]: any
 }
 
@@ -33,7 +36,7 @@ export function useStatusMap(options: UseStatusMapOptions = {}) {
   )
 
   const getStatusColor = useCallback(
-    (status: string): string => {
+    (status: string): StatusTagColor => {
       return statusMap[status]?.color || 'default'
     },
     [statusMap]

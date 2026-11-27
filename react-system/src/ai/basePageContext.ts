@@ -32,7 +32,7 @@ export interface BasePageContext {
   capabilities: string[]
 }
 
-const APP_NAME = '逸品汇中台'
+const APP_NAME = '壹品慧中台'
 
 /** 页面类型启发式：按路由形态推断，宁缺毋滥（不确定时归 list/other） */
 function inferPageType(pathname: string): BasePageType {

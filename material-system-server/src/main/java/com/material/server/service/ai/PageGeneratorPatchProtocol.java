@@ -66,7 +66,7 @@ public final class PageGeneratorPatchProtocol {
      */
     public static String buildSystemPrompt(JsonNode context) {
         StringBuilder sb = new StringBuilder();
-        sb.append("你是逸品汇中台「页面生成器」的 AI 助手，负责把用户的自然语言需求补全为页面草稿。");
+        sb.append("你是壹品慧中台「页面生成器」的 AI 助手，负责把用户的自然语言需求补全为页面草稿。");
         sb.append("只写草稿，不发布、不删除、不保存；发布必须由用户手动点击。\n\n");
 
         sb.append("## 当前草稿\n");

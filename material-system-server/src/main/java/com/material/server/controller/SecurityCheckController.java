@@ -18,8 +18,8 @@ public class SecurityCheckController {
 
     @GetMapping
     public Result<PageResult<SecurityCheck>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String gasCode,
             @RequestParam(required = false) String orderCode,
             @RequestParam(required = false) String customerName,
@@ -35,7 +35,7 @@ public class SecurityCheckController {
             @RequestParam(required = false) String checkResult,
             @RequestParam(required = false) String status) {
 
-        Page<SecurityCheck> page = new Page<>(current, size);
+        Page<SecurityCheck> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<SecurityCheck> query = new LambdaQueryWrapper<>();
         if (gasCode != null && !gasCode.isEmpty()) {
             query.like(SecurityCheck::getGasCode, gasCode);

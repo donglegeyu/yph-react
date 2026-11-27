@@ -28,8 +28,8 @@ public class CraftsmanApplicationController {
 
     @GetMapping
     public Result<PageResult<CraftsmanApplicationVO>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String applicationNo,
             @RequestParam(required = false) String applicationType,
             @RequestParam(required = false) String status,
@@ -40,7 +40,7 @@ public class CraftsmanApplicationController {
             @RequestParam(required = false) String applicant,
             @RequestParam(required = false) String applyTime) {
 
-        Page<CraftsmanApplication> page = new Page<>(current, size);
+        Page<CraftsmanApplication> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<CraftsmanApplication> query = new LambdaQueryWrapper<>();
         if (applicationNo != null && !applicationNo.isEmpty()) {
             query.like(CraftsmanApplication::getApplicationNo, applicationNo);
@@ -134,8 +134,10 @@ public class CraftsmanApplicationController {
         vo.setUserAccount(entity.getUserAccount());
         vo.setServiceProviderName(entity.getServiceProviderName());
         vo.setApplicant(entity.getApplicant());
+        vo.setApprovalInstanceId(entity.getApprovalInstanceId());
         vo.setApplyTime(entity.getApplyTime());
         vo.setRejectReason(entity.getRejectReason());
+        vo.setRemark(entity.getRemark());
         vo.setFormData(entity.getFormData());
         vo.setCreateTime(entity.getCreateTime());
         vo.setUpdateTime(entity.getUpdateTime());

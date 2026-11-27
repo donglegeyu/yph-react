@@ -50,7 +50,8 @@ public class ApprovalClient {
      */
     public Map<String, String> startInstance(String businessType, Long businessId, String businessNo, String title,
                                              Object formData, Long applicantId, String applicantName,
-                                             Long deptId, List<Map<String, Object>> applicantDeptChain) {
+                                             Long deptId, List<Map<String, Object>> applicantDeptChain,
+                                             String applicantDeptName) {
         Map<String, Object> body = new HashMap<>();
         body.put("businessType", businessType);
         body.put("businessId", businessId);
@@ -61,6 +62,7 @@ public class ApprovalClient {
         body.put("applicantName", applicantName);
         body.put("deptId", deptId);
         body.put("applicantDeptChain", applicantDeptChain);
+        body.put("applicantDeptName", applicantDeptName);
 
         Map<?, ?> result = postForMap("/internal/instances", body);
         Map<String, String> data = new HashMap<>();

@@ -18,14 +18,14 @@ public class TagController {
 
     @GetMapping
     public Result<PageResult<Tag>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String tagName,
             @RequestParam(required = false) String tagCode,
             @RequestParam(required = false) String tagType,
             @RequestParam(required = false) String status) {
 
-        Page<Tag> page = new Page<>(current, size);
+        Page<Tag> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Tag> query = new LambdaQueryWrapper<>();
 
         if (tagName != null && !tagName.isEmpty()) {

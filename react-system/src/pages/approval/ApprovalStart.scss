@@ -1,0 +1,77 @@
+/* 发起审批入口卡片页 */
+
+.approval-start {
+  padding: 0px 16px 16px;
+
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+    margin-top: 0px;
+  }
+
+  &__card {
+    transition: box-shadow 0.2s, transform 0.2s;
+
+    &--disabled {
+      opacity: 0.72;
+    }
+
+    .ant-card-body {
+      cursor: inherit;
+    }
+
+    // 可点击卡片 hover 反馈：标题转品牌色（禁用态不生效）
+    &:not(&--disabled):hover &-name {
+      color: var(--primary-color, #f95914);
+    }
+  }
+
+  &__card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  &__card-name {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--color-text, rgba(0, 0, 0, 0.88));
+  }
+
+  &__card-count {
+    font-size: 12px;
+    color: var(--primary-color, #f95914);
+  }
+
+  &__card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 22px;
+  }
+
+  &__card-type {
+    font-size: 12px;
+    color: var(--color-text-tertiary, rgba(0, 0, 0, 0.45));
+  }
+
+  &__card-path {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 12px;
+  }
+
+  &__card-path-label {
+    flex-shrink: 0;
+  }
+
+  &__card-path-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

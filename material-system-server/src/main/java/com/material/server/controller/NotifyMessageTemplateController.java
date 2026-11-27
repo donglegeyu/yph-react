@@ -22,14 +22,14 @@ public class NotifyMessageTemplateController {
 
     @GetMapping
     public Result<PageResult<NotifyMessageTemplate>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String name,
             @RequestParam(required = false) Integer type,
             @RequestParam(required = false) Integer status) {
 
-        Page<NotifyMessageTemplate> page = new Page<>(current, size);
+        Page<NotifyMessageTemplate> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotifyMessageTemplate> query = new LambdaQueryWrapper<>();
         if (code != null && !code.isEmpty()) {
             query.like(NotifyMessageTemplate::getCode, code);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { CompanyMultiTabs, CompanyTooltip, SvgIcon } from '@donglegeyu/company-ui'
+import { CompanyMultiTabs, SvgIcon } from '@donglegeyu/company-ui'
 import type { MultiTabItem, MultiTabSearchOption } from '@donglegeyu/company-ui'
 import { useAppStore } from '@/store/app'
 import './TabBar.scss'
@@ -40,11 +40,32 @@ export default function TabBar() {
 
   const isHome = location.pathname === '/home' || location.pathname === '/'
 
+  // 页签列表溢出时，把激活页签滚入可视区域（组件库 CompanyMultiTabs 的列表是
+  // overflow-x:auto 且隐藏滚动条，内部无自动滚动逻辑，需业务侧联动）
   useEffect(() => {
-    if (isHome) {
+    const list = document.querySelector<HTMLElement>('.company-multi-tabs__list')
+    if (!list) return
+    const activeEl = list.querySelector<HTMLElement>('.company-multi-tabs__item.is-active')
+    if (!activeEl) return
+    const itemLeft = activeEl.offsetLeft
+    const itemRight = itemLeft + activeEl.offsetWidth
+    if (itemLeft < list.scrollLeft || itemRight > list.scrollLeft + list.clientWidth) {
+      list.scrollTo({ left: itemLeft - 12, behavior: 'smooth' })
+    }
+  }, [activeTabKey, tabs, location.pathname])
+
+  useEffect(() => {
+    // 用 window.location.pathname 而非渲染闭包的 location.pathname：
+    // navigate() 在 react-router v7 中走 startTransition，pathname state 延后提交；
+    // 而 openTab（zustand，同步）会先于 transition 提交触发本 effect（tabs 依赖变化），
+    // 此时闭包 pathname 仍是旧路由，会 find 命中旧 tab 并把 activeTabKey/activeKey
+    // 拉回旧菜单，导致二级栏高亮先跳回旧项、transition 提交后再跳回新项（视觉闪烁）。
+    // navigate 会同步执行 history.pushState，window.location.pathname 始终是最新路由。
+    const currentPath = window.location.pathname
+    if (currentPath === '/home' || currentPath === '/') {
       setActiveTabKey('')
     } else {
-      const tab = tabs.find((t) => t.path === location.pathname)
+      const tab = tabs.find((t) => t.path === currentPath)
       if (tab) {
         setActiveTabKey(tab.key)
         const keys = Object.keys(secondMenusMap)
@@ -53,7 +74,7 @@ export default function TabBar() {
         }
       }
     }
-  }, [location.pathname, tabs, setActiveTabKey, isHome, secondMenusMap])
+  }, [location.pathname, tabs, setActiveTabKey, secondMenusMap])
 
   const getTabLabel = useCallback(
     (key: string, fallback: string, path?: string) => {
@@ -149,9 +170,8 @@ export default function TabBar() {
     [goTab]
   )
 
-  const handleExtraFullScreen = useCallback(() => {
-    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-  }, [])
+  // 「更多页签」下拉与全屏切换由 CompanyMultiTabs 内置动作区接管（showFullscreen 开启），
+  // 业务侧不再自拼全屏图标（2.15.0 精选图标表已无 fullscreen 键，且内置按钮带状态切换）
 
   return (
     <CompanyMultiTabs
@@ -164,14 +184,8 @@ export default function TabBar() {
       onHomeClick={goHome}
       searchOptions={searchOptions}
       onSearchSelect={handleSearchSelect}
-      extra={
-        <>
-          <CompanyTooltip title="全屏">
-            <SvgIcon href="fullscreen" className="action-icon" onClick={handleExtraFullScreen} />
-          </CompanyTooltip>
-          <AiAssistantTrigger />
-        </>
-      }
+      showFullscreen
+      extra={<AiAssistantTrigger />}
     />
   )
 }

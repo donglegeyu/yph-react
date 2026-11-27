@@ -86,10 +86,10 @@ interface BackendPageDef {
 }
 
 interface PageResult<T> {
-  records: T[]
+  list: T[]
   total: number
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
 }
 
 function fromBackend(b: BackendPageDef): PageDefinitionDTO {
@@ -142,10 +142,10 @@ function fromBackend(b: BackendPageDef): PageDefinitionDTO {
 
 export async function listPageDefinitions(): Promise<ApiResult<PageDefinitionDTO[]>> {
   const res = await apiGet<PageResult<BackendPageDef>>(
-    `${API_ENDPOINTS.PAGE_DEFINITIONS}?size=200`,
+    `${API_ENDPOINTS.PAGE_DEFINITIONS}?pageSize=200`,
   )
   if (res.code !== 200) return error(res.message)
-  return success(res.data.records.map(fromBackend))
+  return success(res.data.list.map(fromBackend))
 }
 
 /**
@@ -185,16 +185,16 @@ export async function getPageDefinition(
  * 由后端 DynamicQueryController 提供，前端用于动态列表页 / 详情页拉真实数据
  */
 export interface DynamicQueryResult {
-  records: Record<string, unknown>[]
+  list: Record<string, unknown>[]
   total: number
-  current: number
-  size: number
+  pageNum: number
+  pageSize: number
 }
 
 export interface DynamicQueryParams {
   table: string
-  current?: number
-  size?: number
+  pageNum?: number
+  pageSize?: number
   select?: string
   filter?: string
   orderBy?: string
@@ -205,8 +205,8 @@ export async function fetchDynamicQuery(
 ): Promise<ApiResult<DynamicQueryResult>> {
   const qs = new URLSearchParams()
   qs.set('table', params.table)
-  qs.set('current', String(params.current ?? 1))
-  qs.set('size', String(params.size ?? 20))
+  qs.set('pageNum', String(params.pageNum ?? 1))
+  qs.set('pageSize', String(params.pageSize ?? 20))
   if (params.select) qs.set('select', params.select)
   if (params.filter) qs.set('filter', params.filter)
   if (params.orderBy) qs.set('orderBy', params.orderBy)

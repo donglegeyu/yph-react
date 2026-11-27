@@ -26,8 +26,8 @@ public class CcController {
     @GetMapping("/mine")
     @RequirePerm("approval:done:view")
     public ApiResult<PageData<CcVO>> mine(
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String businessNo,
             @RequestParam(required = false) String status,
@@ -35,7 +35,7 @@ public class CcController {
             @RequestParam(required = false) String createTimeFrom,
             @RequestParam(required = false) String createTimeTo) {
         return ApiResult.ok(approvalService.ccMine(UserContext.require(), title, businessNo, status,
-                readStatus, createTimeFrom, createTimeTo, current, size));
+                readStatus, createTimeFrom, createTimeTo, pageNum, pageSize));
     }
 
     @PostMapping("/{id}/read")

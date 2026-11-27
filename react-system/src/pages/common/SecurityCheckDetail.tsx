@@ -107,12 +107,12 @@ export default function SecurityCheckDetail() {
       render: (text: string) => {
         if (col.key === 'status') {
           const statusColor: Record<string, string> = {
-            '\u5408\u683c': 'status-approved',
-            '\u4e0d\u5408\u683c': 'status-rejected',
-            '\u5f85\u68c0\u67e5': 'status-pending',
+            '\u5408\u683c': 'success',
+            '\u4e0d\u5408\u683c': 'error',
+            '\u5f85\u68c0\u67e5': 'warning',
           }
           return text ? (
-            <CompanyTag className={statusColor[text] || 'status-pending'}>{text}</CompanyTag>
+            <CompanyTag color={statusColor[text] || 'warning'}>{text}</CompanyTag>
           ) : (
             <span style={{ color: 'var(--color-text-tertiary)' }}>--</span>
           )

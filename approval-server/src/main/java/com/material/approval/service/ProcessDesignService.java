@@ -32,11 +32,16 @@ public class ProcessDesignService {
     private static final RowMapper<ProcessDesignVO> FULL_MAPPER = (rs, i) -> new ProcessDesignVO(
             rs.getLong("id"), rs.getString("process_key"), rs.getString("name"),
             rs.getString("design_json"), rs.getInt("published_version"),
-            toLocal(rs.getTimestamp("update_time")));
+            toLocal(rs.getTimestamp("publish_time")), toLocal(rs.getTimestamp("update_time")), null);
 
-    private static final RowMapper<ProcessDesignVO> LIST_MAPPER = (rs, i) -> new ProcessDesignVO(
-            rs.getLong("id"), rs.getString("process_key"), rs.getString("name"),
-            null, rs.getInt("published_version"), toLocal(rs.getTimestamp("update_time")));
+    private final RowMapper<ProcessDesignVO> LIST_MAPPER = (rs, i) -> {
+        String json = rs.getString("design_json");
+        return new ProcessDesignVO(
+                rs.getLong("id"), rs.getString("process_key"), rs.getString("name"),
+                null, rs.getInt("published_version"),
+                toLocal(rs.getTimestamp("publish_time")), toLocal(rs.getTimestamp("update_time")),
+                countSteps(json));
+    };
 
     private final JdbcTemplate jdbcTemplate;
     private final RepositoryService repositoryService;
@@ -56,6 +61,12 @@ public class ProcessDesignService {
             throw new BizException(400, "流程名称不能为空");
         }
         String trimmed = name.trim();
+        // 流程名称全局唯一，重名直接拦截
+        Long nameCount = jdbcTemplate.queryForObject(
+                "select count(*) from appr_process_design where name = ?", Long.class, trimmed);
+        if (nameCount != null && nameCount > 0) {
+            throw new BizException(400, "流程名称已存在：" + trimmed);
+        }
         // 流程标识：自定义优先（约定式路由依赖它，如 craftsmanApplication），为空则自动生成
         String key = null;
         if (StringUtils.hasText(processKey)) {
@@ -82,6 +93,9 @@ public class ProcessDesignService {
             } catch (DataIntegrityViolationException e) {
                 // process_key 唯一冲突，重新生成重试
             }
+            if (generated != null) {
+                break; // 插入成功即退出，否则会重复插入 3 条
+            }
         }
         String finalKey = StringUtils.hasText(processKey) ? key : generated;
         if (finalKey == null) {
@@ -92,7 +106,7 @@ public class ProcessDesignService {
 
     public List<ProcessDesignVO> list() {
         return jdbcTemplate.query(
-                "select id, process_key, name, published_version, update_time from appr_process_design order by id desc",
+                "select id, process_key, name, design_json, published_version, publish_time, update_time from appr_process_design order by id desc",
                 LIST_MAPPER);
     }
 
@@ -105,6 +119,12 @@ public class ProcessDesignService {
         ProcessDesignVO existing = queryById(id);
         String name = request == null || !StringUtils.hasText(request.name())
                 ? existing.name() : request.name().trim();
+        // 流程名称全局唯一，重名直接拦截（排除自身）
+        Long nameCount = jdbcTemplate.queryForObject(
+                "select count(*) from appr_process_design where name = ? and id <> ?", Long.class, name, id);
+        if (nameCount != null && nameCount > 0) {
+            throw new BizException(400, "流程名称已存在：" + name);
+        }
         String json = request == null || !StringUtils.hasText(request.designJson())
                 ? existing.designJson() : request.designJson();
         jdbcTemplate.update("update appr_process_design set name = ?, design_json = ? where id = ?", name, json, id);
@@ -138,16 +158,57 @@ public class ProcessDesignService {
         if (definition == null) {
             throw new BizException(500, "发布成功但未查询到流程定义");
         }
-        jdbcTemplate.update("update appr_process_design set published_version = ? where id = ?",
+        jdbcTemplate.update("update appr_process_design set published_version = ?, publish_time = now() where id = ?",
                 definition.getVersion(), id);
         return new PublishResultVO(definition.getId(), definition.getKey(), definition.getName(), definition.getVersion());
     }
 
     // ---------------- 内部工具 ----------------
 
+    /**
+     * 计算流程步骤数 = 发起人走到结束的步数 - 1（即发起人与结束之间的节点层数）。
+     * 主干线性累加；条件分支节点整体占 1 层，其内部取最长分支路径。
+     * designJson 为空或解析失败返回 null（列表显示「-」）。
+     */
+    private Integer countSteps(String designJson) {
+        if (!StringUtils.hasText(designJson)) {
+            return null;
+        }
+        try {
+            JsonNode nodes = objectMapper.readTree(designJson).path("nodes");
+            if (!nodes.isArray() || nodes.isEmpty()) {
+                return null;
+            }
+            return countNodeSteps(nodes);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    /** 递归计算节点列表（一段线性路径）的中间节点层数（跳过 start/end），条件分支取分支内最长路径 */
+    private static int countNodeSteps(JsonNode nodes) {
+        int total = 0;
+        for (JsonNode node : nodes) {
+            String type = node.path("type").asText("");
+            if ("start".equals(type) || "end".equals(type)) {
+                continue;
+            }
+            if ("condition".equals(type)) {
+                int branchMax = 0;
+                for (JsonNode branch : node.path("branches")) {
+                    branchMax = Math.max(branchMax, countNodeSteps(branch.path("nodes")));
+                }
+                total += 1 + branchMax;
+            } else {
+                total += 1;
+            }
+        }
+        return total;
+    }
+
     private ProcessDesignVO queryById(Long id) {
         List<ProcessDesignVO> rows = jdbcTemplate.query(
-                "select id, process_key, name, design_json, published_version, update_time "
+                "select id, process_key, name, design_json, published_version, publish_time, update_time "
                         + "from appr_process_design where id = ?", FULL_MAPPER, id);
         if (rows.isEmpty()) {
             throw new BizException(404, "流程设计不存在");
@@ -157,7 +218,7 @@ public class ProcessDesignService {
 
     private ProcessDesignVO queryById(String processKey) {
         List<ProcessDesignVO> rows = jdbcTemplate.query(
-                "select id, process_key, name, design_json, published_version, update_time "
+                "select id, process_key, name, design_json, published_version, publish_time, update_time "
                         + "from appr_process_design where process_key = ?", FULL_MAPPER, processKey);
         if (rows.isEmpty()) {
             throw new BizException(404, "流程设计不存在");

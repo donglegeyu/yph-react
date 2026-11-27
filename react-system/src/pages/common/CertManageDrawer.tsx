@@ -242,6 +242,8 @@ function CertItem({ option, setSaving, onUpdated }: CertItemProps) {
   const uploadProps: UploadProps = {
     name: 'file',
     action: API_ENDPOINTS.FILE_UPLOAD,
+    // antd Upload 走 XHR，不经过全局 fetch 包装，需手动携带 token（否则 401）
+    headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
     accept: 'image/jpeg,image/png,image/gif,image/webp',
     listType: 'picture-card',
     maxCount: 5,
@@ -378,6 +380,8 @@ function CertAddCard({ saving, onAdd, onCancel }: CertAddCardProps) {
   const uploadProps: UploadProps = {
     name: 'file',
     action: API_ENDPOINTS.FILE_UPLOAD,
+    // antd Upload 走 XHR，不经过全局 fetch 包装，需手动携带 token（否则 401）
+    headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
     accept: 'image/jpeg,image/png,image/gif,image/webp',
     listType: 'picture-card',
     maxCount: 5,

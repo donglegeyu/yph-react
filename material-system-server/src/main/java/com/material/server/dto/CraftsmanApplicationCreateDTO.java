@@ -14,6 +14,9 @@ public class CraftsmanApplicationCreateDTO {
 
     private String applicant;
 
+    /** 备注（申请信息区） */
+    private String remark;
+
     /** 表单主体，结构与 CraftsmanCreateDTO 一致 */
     private CraftsmanCreateDTO formData;
 }

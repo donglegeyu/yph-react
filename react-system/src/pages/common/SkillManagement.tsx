@@ -181,7 +181,7 @@ export default function SkillManagement() {
     </Space>
   )
 
-  const titleRightActions: ReactNode = (
+  const titleActions: ReactNode = (
     <Space size={4}>
       <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)' }}>证件类型及示例图管理</span>
       <CompanyButton type="link" size="small" style={{ padding: 0, height: 'auto', fontSize: 13 }} onClick={openManageDrawer}>
@@ -278,7 +278,7 @@ export default function SkillManagement() {
     <>
     <SmartListTemplate
       title="技能管理"
-      titleRightActions={titleRightActions}
+      titleActions={titleActions}
       fields={fields}
       dataSource={dataSource}
       loading={loading}

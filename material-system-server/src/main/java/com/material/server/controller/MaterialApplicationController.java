@@ -23,8 +23,8 @@ public class MaterialApplicationController {
 
     @GetMapping
     public Result<PageResult<MaterialApplication>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String applicationNo,
             @RequestParam(required = false) String materialName,
             @RequestParam(required = false) String spec,
@@ -35,7 +35,7 @@ public class MaterialApplicationController {
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate) {
 
-        Page<MaterialApplication> page = new Page<>(current, size);
+        Page<MaterialApplication> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<MaterialApplication> query = buildQueryWrapper(
                 applicationNo, materialName, spec, unit, applicant, status, department, startDate, endDate);
         query.orderByDesc(MaterialApplication::getApplyTime);

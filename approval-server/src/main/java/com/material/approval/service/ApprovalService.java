@@ -20,17 +20,24 @@ import com.material.approval.dto.TaskDetailVO;
 import com.material.approval.dto.TaskVO;
 import com.material.approval.dto.TransferRequest;
 import org.flowable.bpmn.model.BpmnModel;
+import org.flowable.bpmn.model.FlowElement;
+import org.flowable.bpmn.model.FlowNode;
+import org.flowable.bpmn.model.Process;
+import org.flowable.bpmn.model.SequenceFlow;
+import org.flowable.bpmn.model.StartEvent;
+import org.flowable.bpmn.model.UserTask;
 import org.flowable.common.engine.api.FlowableException;
 import org.flowable.common.engine.impl.identity.Authentication;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
+import org.flowable.engine.history.HistoricActivityInstance;
 import org.flowable.engine.history.HistoricProcessInstance;
+import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
-import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.image.impl.DefaultProcessDiagramGenerator;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.TaskQuery;
@@ -49,10 +56,14 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -97,7 +108,7 @@ public class ApprovalService {
 
     // ---------------- 待办任务 ----------------
 
-    public PageData<TaskVO> todo(CurrentUser user, String keyword, String applicantName, String processName,
+    public PageData<TaskVO> todo(CurrentUser user, String keyword, String applicantName, String businessName,
                                  String title, String taskName, String createTimeFrom, String createTimeTo,
                                  long current, long size) {
         TaskQuery query = todoQuery(user, keyword);
@@ -110,20 +121,17 @@ public class ApprovalService {
         if (StringUtils.hasText(createTimeTo)) {
             query.taskCreatedBefore(parseEndOfDay(createTimeTo));
         }
-        // 流程/标题/申请人筛选：先查匹配的业务单流程实例，再下推到任务查询，保证 count/分页准确
-        boolean matchProcess = StringUtils.hasText(processName);
+        // 业务类型/标题/申请人筛选：先查匹配的业务单流程实例，再下推到任务查询，保证 count/分页准确
+        boolean matchBusiness = StringUtils.hasText(businessName);
         boolean matchTitle = StringUtils.hasText(title);
-        if (matchProcess || matchTitle || StringUtils.hasText(applicantName)) {
+        if (matchBusiness || matchTitle || StringUtils.hasText(applicantName)) {
             StringBuilder linkWhere = new StringBuilder("1=1");
             List<Object> linkArgs = new ArrayList<>();
-            if (matchProcess) {
-                // 流程名可能来自流程定义名称或业务单自身 key，两者都模糊匹配
-                linkWhere.append(" and (process_def_key like ? or exists (")
-                        .append("select 1 from ACT_RE_PROCDEF p where p.ID_ = (")
-                        .append("select h.PROC_DEF_ID_ from ACT_HI_PROCINST h where h.PROC_INST_ID_ = appr_business_link.process_instance_id)")
-                        .append(" and p.NAME_ like ?))");
-                linkArgs.add("%" + processName.trim() + "%");
-                linkArgs.add("%" + processName.trim() + "%");
+            if (matchBusiness) {
+                // 业务类型名来自业务绑定配置，按 business_type 关联模糊匹配
+                linkWhere.append(" and exists (select 1 from appr_business_binding b")
+                        .append(" where b.business_type = appr_business_link.business_type and b.business_name like ?)");
+                linkArgs.add("%" + businessName.trim() + "%");
             }
             if (matchTitle) {
                 linkWhere.append(" and title like ?");
@@ -146,18 +154,40 @@ public class ApprovalService {
                 .orderByTaskCreateTime().desc()
                 .listPage((int) ((current - 1) * size), (int) size);
 
-        Map<String, LinkRow> links = loadLinks(tasks.stream().map(Task::getProcessInstanceId).toList());
+        List<String> instanceIds = tasks.stream().map(Task::getProcessInstanceId).toList();
+        Map<String, LinkRow> links = loadLinks(instanceIds);
+        Map<String, String> businessNames = loadBusinessNames();
+        // 上节点：取每个实例最新一条已完成历史任务；处理人取该实例最新操作记录（节点 key 匹配才认定）
+        Map<String, String[]> prevTasks = loadPrevTasks(instanceIds);
+        Map<String, String[]> lastActions = loadLastActions(instanceIds);
         List<TaskVO> records = new ArrayList<>(tasks.size());
         for (Task task : tasks) {
             LinkRow link = links.get(task.getProcessInstanceId());
+            String[] prev = prevTasks.get(task.getProcessInstanceId());
+            String prevTaskName;
+            String prevOperatorName;
+            if (prev == null) {
+                // 尚无已完成节点：上一个节点是发起人提交
+                prevTaskName = "发起人";
+                prevOperatorName = link == null ? null : link.applicantName();
+            } else {
+                prevTaskName = prev[1];
+                String[] action = lastActions.get(task.getProcessInstanceId());
+                prevOperatorName = action != null && action[0].equals(prev[0]) ? action[1] : null;
+            }
             records.add(new TaskVO(
                     task.getId(),
                     task.getName(),
                     task.getProcessInstanceId(),
                     processName(task.getProcessDefinitionId()),
+                    link == null ? null : businessNames.get(link.businessType()),
                     link == null ? null : link.title(),
                     link == null ? null : link.applicantName(),
-                    toLocal(task.getCreateTime())));
+                    link == null ? null : link.applicantDeptName(),
+                    toLocal(task.getCreateTime()),
+                    link == null ? null : toLocal(link.createTime()),
+                    prevTaskName,
+                    prevOperatorName));
         }
         return new PageData<>(records, total, current, size);
     }
@@ -182,17 +212,74 @@ public class ApprovalService {
                         toLocal(rs.getTimestamp("create_time"))),
                 task.getProcessInstanceId());
 
+        List<Task> activeTasks = taskService.createTaskQuery()
+                .processInstanceId(task.getProcessInstanceId()).list();
         return new TaskDetailVO(
                 task.getId(), task.getName(), task.getProcessInstanceId(),
                 processName(task.getProcessDefinitionId()),
                 link == null ? null : link.title(),
                 link == null ? null : link.businessNo(),
+                link == null ? null : link.businessType(),
+                link == null ? null : link.businessId(),
                 link == null ? null : link.applicantId(),
                 link == null ? null : link.applicantName(),
                 link == null ? null : link.status(),
                 link == null ? null : link.formData(),
                 toLocal(task.getCreateTime()),
-                timeline);
+                timeline,
+                rejectTargetsOf(task.getProcessInstanceId(), task.getTaskDefinitionKey()),
+                buildNodeChain(historyService.createHistoricProcessInstanceQuery()
+                                .processInstanceId(task.getProcessInstanceId()).singleResult(),
+                        activeTasks,
+                        timeline),
+                loadCcUsers(task.getProcessInstanceId()),
+                activeTasks.stream()
+                        .map(t -> new InstanceDetailVO.CurrentNode(t.getTaskDefinitionKey(), t.getName(), currentAssignee(t)))
+                        .toList());
+    }
+
+    /** 当前节点处理人：assignee 优先；候选人任务（或签）取全部候选 userId，逗号分隔 */
+    private String currentAssignee(Task task) {
+        if (task.getAssignee() != null) {
+            return task.getAssignee();
+        }
+        List<String> candidates = taskService.getIdentityLinksForTask(task.getId()).stream()
+                .filter(link -> link.getUserId() != null)
+                .map(IdentityLink::getUserId)
+                .distinct()
+                .toList();
+        return candidates.isEmpty() ? null : String.join(",", candidates);
+    }
+
+    /** 可退回节点：该实例已走过的用户任务节点（排除当前节点），operators 为最近一次处理人 */
+    private List<TaskDetailVO.RejectTarget> rejectTargetsOf(String instanceId, String currentTaskDefKey) {
+        Map<String, String> lastOperator = new HashMap<>();
+        jdbcTemplate.query(
+                "select task_def_key, operator_name from appr_task_action "
+                        + "where process_instance_id = ? and action in ('approve','reject','reject_back') "
+                        + "order by create_time asc",
+                (rs, i) -> {
+                    lastOperator.put(rs.getString(1), rs.getString(2));
+                    return null;
+                },
+                instanceId);
+        List<TaskDetailVO.RejectTarget> targets = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        historyService.createHistoricActivityInstanceQuery()
+                .processInstanceId(instanceId)
+                .activityType("userTask")
+                .finished()
+                .orderByHistoricActivityInstanceEndTime().asc()
+                .list()
+                .forEach(activity -> {
+                    String nodeKey = activity.getActivityId();
+                    if (nodeKey == null || nodeKey.equals(currentTaskDefKey) || !seen.add(nodeKey)) {
+                        return;
+                    }
+                    targets.add(new TaskDetailVO.RejectTarget(nodeKey, activity.getActivityName(),
+                            lastOperator.get(nodeKey)));
+                });
+        return targets;
     }
 
     @Transactional
@@ -202,7 +289,81 @@ public class ApprovalService {
 
     @Transactional
     public void reject(CurrentUser user, String taskId, ActionRequest request) {
-        completeTask(user, taskId, false, request, "reject");
+        String targetNodeKey = request == null ? null : request.targetNodeKey();
+        // 指定了目标节点且不是「退回发起人」→ 退回到该节点继续流转
+        if (StringUtils.hasText(targetNodeKey) && !"__start__".equals(targetNodeKey)) {
+            rejectToNode(user, taskId, request, targetNodeKey);
+            return;
+        }
+        // 终态驳回：BPMN 无驳回出线，若走 completeTask(false) 会沿唯一出线继续前进（BUG-04）。
+        // 改为直接终止流程实例 + 落终态，语义与「退回发起人」一致。
+        terminateByReject(user, taskId, request);
+    }
+
+    /** 终态驳回：终止流程实例并落 rejected 终态（意见/抄送已记录，业务方收到 rejected 回调可重新提交） */
+    private void terminateByReject(CurrentUser user, String taskId, ActionRequest request) {
+        Task task = taskService.createTaskQuery().taskId(taskId).singleResult();
+        if (task == null) {
+            throw new BizException(404, "任务不存在或已处理");
+        }
+        checkTaskPermission(task, user);
+        String comment = request == null ? null : request.comment();
+        insertAction(task.getProcessInstanceId(), taskId, task.getTaskDefinitionKey(), "reject", user, comment);
+        appendCc(task.getProcessInstanceId(), request, user);
+        // 终止实例（历史保留，ACT_RU_* 清理）
+        runtimeService.deleteProcessInstance(task.getProcessInstanceId(), "终态驳回 by " + user.username());
+        jdbcTemplate.update("update appr_business_link set status = ? where process_instance_id = ?",
+                "rejected", task.getProcessInstanceId());
+        notifyBusinessFinished(task.getProcessInstanceId(), "rejected", comment, user.username());
+    }
+
+    /** 驳回退回到历史节点：不终止实例，把当前活动节点移动到目标节点后继续流转 */
+    private void rejectToNode(CurrentUser user, String taskId, ActionRequest request, String targetNodeKey) {
+        Task task = taskService.createTaskQuery().taskId(taskId).singleResult();
+        if (task == null) {
+            throw new BizException(404, "任务不存在或已处理");
+        }
+        checkTaskPermission(task, user);
+        if (targetNodeKey.equals(task.getTaskDefinitionKey())) {
+            throw new BizException(400, "不能退回到当前节点");
+        }
+        long walked = historyService.createHistoricActivityInstanceQuery()
+                .processInstanceId(task.getProcessInstanceId())
+                .activityType("userTask")
+                .activityId(targetNodeKey)
+                .finished()
+                .count();
+        if (walked == 0) {
+            throw new BizException(400, "目标节点不存在或未执行过，无法退回");
+        }
+        String comment = request == null ? null : request.comment();
+        runtimeService.createChangeActivityStateBuilder()
+                .processInstanceId(task.getProcessInstanceId())
+                .moveActivityIdTo(task.getTaskDefinitionKey(), targetNodeKey)
+                .changeState();
+        insertAction(task.getProcessInstanceId(), taskId, task.getTaskDefinitionKey(), "reject_back", user, comment);
+        appendCc(task.getProcessInstanceId(), request, user);
+    }
+
+    /** 审批操作时追加抄送人（与发起时的抄送落同一张 appr_cc，重复自动忽略） */
+    private void appendCc(String instanceId, ActionRequest request, CurrentUser user) {
+        if (request == null || request.ccUserIds() == null || request.ccUserIds().isEmpty()) {
+            return;
+        }
+        LinkRow link = requireLink(instanceId);
+        List<String> names = request.ccUserNames() == null ? Collections.emptyList() : request.ccUserNames();
+        Timestamp now = new Timestamp(System.currentTimeMillis());
+        for (int i = 0; i < request.ccUserIds().size(); i++) {
+            Long ccUserId = request.ccUserIds().get(i);
+            if (ccUserId == null || ccUserId.equals(user.userId())) {
+                continue;
+            }
+            String ccUserName = i < names.size() ? names.get(i) : null;
+            jdbcTemplate.update(
+                    "insert ignore into appr_cc(process_instance_id, business_no, receiver_id, receiver_name, "
+                            + "read_status, create_time) values (?,?,?,?,0,?)",
+                    instanceId, link.businessNo(), ccUserId, ccUserName, now);
+        }
     }
 
     private void completeTask(CurrentUser user, String taskId, boolean approved, ActionRequest request, String action) {
@@ -220,6 +381,7 @@ public class ApprovalService {
 
         insertAction(task.getProcessInstanceId(), taskId, task.getTaskDefinitionKey(), action,
                 user, request == null ? null : request.comment());
+        appendCc(task.getProcessInstanceId(), request, user);
 
         HistoricProcessInstance instance = historyService.createHistoricProcessInstanceQuery()
                 .processInstanceId(task.getProcessInstanceId()).singleResult();
@@ -486,7 +648,7 @@ public class ApprovalService {
         form.put("reason", request.reason());
         form.put("amount", request.amount());
         return doStart(PROCESS_KEY, "material_application", 0L, null,
-                request.title(), form, user.userId(), user.username(), user.deptId(),
+                request.title(), form, user.userId(), user.username(), user.deptId(), null,
                 request.ccUserIds(), request.ccUserNames(), null);
     }
 
@@ -548,12 +710,45 @@ public class ApprovalService {
                     + "」已停用，请先在流程定义中启用");
         }
 
+        // 标题模板：绑定配置了 title_template 时按模板生成申请标题，覆盖业务传入标题；未配置沿用业务传入标题
+        String title = request.title();
+        if (StringUtils.hasText(binding.titleTemplate())) {
+            title = renderTitleTemplate(binding.titleTemplate(), binding, request.businessNo(),
+                    request.applicantName(), request.formData() == null ? Map.of() : request.formData());
+        }
+
         Map<String, String> result = doStart(processKey, businessType, request.businessId(), request.businessNo(),
-                request.title(), request.formData() == null ? Map.of() : request.formData(),
-                request.applicantId(), request.applicantName(), request.deptId(),
+                title, request.formData() == null ? Map.of() : request.formData(),
+                request.applicantId(), request.applicantName(), request.deptId(), request.applicantDeptName(),
                 request.ccUserIds(), request.ccUserNames(), request.applicantDeptChain());
         result.put("result", "started");
         return result;
+    }
+
+    /** 按绑定配置的标题模板生成申请标题：{业务名称}{申请人}{业务编号}{发起日期}，其余 {xxx} 从表单数据取值（取不到置空） */
+    private String renderTitleTemplate(String template, BusinessBindingService.BindingRow binding,
+                                       String businessNo, String applicantName, Map<String, Object> form) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\{([^{}]+)}").matcher(template);
+        StringBuilder sb = new StringBuilder();
+        int last = 0;
+        while (matcher.find()) {
+            sb.append(template, last, matcher.start());
+            String key = matcher.group(1).trim();
+            String value = switch (key) {
+                case "业务名称" -> binding.businessName();
+                case "申请人" -> applicantName;
+                case "业务编号" -> businessNo;
+                case "发起日期" -> java.time.LocalDate.now().toString();
+                default -> {
+                    Object raw = form.get(key);
+                    yield raw == null ? "" : String.valueOf(raw);
+                }
+            };
+            sb.append(value == null ? "" : value);
+            last = matcher.end();
+        }
+        sb.append(template.substring(last));
+        return sb.toString();
     }
 
     /** optional 模式的三态兜底：未就绪时返回 passedThrough，required 模式抛明确错误 */
@@ -576,7 +771,7 @@ public class ApprovalService {
 
     private Map<String, String> doStart(String processKey, String businessType, Long businessId, String businessNo,
                                         String title, Map<String, Object> form, Long applicantId,
-                                        String applicantName, Long deptId, List<Long> ccUserIds,
+                                        String applicantName, Long deptId, String deptName, List<Long> ccUserIds,
                                         List<String> ccUserNames, List<Map<String, Object>> deptChain) {
         ProcessDefinition definition = repositoryService.createProcessDefinitionQuery()
                 .processDefinitionKey(processKey).latestVersion().singleResult();
@@ -604,12 +799,71 @@ public class ApprovalService {
         variables.put("applicantName", applicantName);
         variables.put("applicantDeptId", deptId);
         variables.put("title", title);
-        variables.put("amount", BigDecimal.ZERO);
+        // 条件分支变量：表单含金额时覆盖默认 0，否则「金额大于N」分支永远走不到
+        variables.put("amount", form.get("amount") instanceof Number num
+                ? new BigDecimal(num.toString()) : BigDecimal.ZERO);
+        // 通用条件字段：表单里所有原始类型字段（数字/字符串/布尔/日期字符串）全量注入流程变量，
+        // 供条件分支按字段名引用（设计器条件 JSON 的 field 字段）；保留名与引擎内部变量除外
+        Set<String> reserved = Set.of("applicantId", "applicantName", "applicantDeptId", "title",
+                "applicantDeptChain", "amount", "_FLOWABLE_SKIP_EXPRESSION_ENABLED");
+        form.forEach((key, value) -> {
+            if (key == null || key.isBlank() || reserved.contains(key) || key.startsWith("_FLOWABLE")) {
+                return;
+            }
+            if (value instanceof Number || value instanceof Boolean || value instanceof String) {
+                variables.put(key, value instanceof Number n ? new BigDecimal(n.toString()) : value);
+            } else if (value instanceof LocalDateTime ldt) {
+                variables.put(key, ldt.toString());
+            } else if (value instanceof LocalDate ld) {
+                variables.put(key, ld.toString());
+            } else if (value instanceof java.util.Date d) {
+                variables.put(key, d.getTime());
+            }
+        });
         // P4 组织架构审批：发起时一次性注入部门链快照（发起后组织调整不影响在途流程，与钉钉一致）；
         // 含 dept_leader/leader_chain 节点的流程若链缺失，由 orgResolver 按节点兜底规则处理
         if (deptChain != null && !deptChain.isEmpty()) {
             variables.put("applicantDeptChain", deptChain);
         }
+        // 申请人单位身份标签：链上第一个非空 orgLevel（公司节点带标签，部门节点为 null → 继承上级公司，
+        // 与前端 orgTree 展示规则一致），供条件分支按单位类型（GROUP/PRO/PROVINCE/SUB）走向；
+        // 无公司节点时空串兜底（UEL 空串 == 枚举值恒 false，分支落到默认流）
+        String applicantOrgLevel = "";
+        if (deptChain != null) {
+            for (Map<String, Object> chainNode : deptChain) {
+                Object orgLevel = chainNode.get("orgLevel");
+                if (orgLevel != null && !String.valueOf(orgLevel).isBlank()) {
+                    applicantOrgLevel = String.valueOf(orgLevel);
+                    break;
+                }
+            }
+        }
+        variables.put("applicantOrgLevel", applicantOrgLevel);
+        // 发起人直属节点（链上第一节点）的组织属性：名称/类型（COMPANY 公司、DEPARTMENT 部门）/编码/负责人姓名，
+        // 对齐组织管理页面列表字段，供条件分支按组织属性走向；缺失时空串兜底（UEL 空串 == 任意值恒 false，分支落到默认流）
+        String applicantDeptName = "";
+        String applicantDeptType = "";
+        String applicantDeptCode = "";
+        String applicantDeptLeaderName = "";
+        if (deptChain != null && !deptChain.isEmpty()) {
+            Map<String, Object> firstNode = deptChain.get(0);
+            if (firstNode.get("deptName") != null) {
+                applicantDeptName = String.valueOf(firstNode.get("deptName"));
+            }
+            if (firstNode.get("nodeType") != null) {
+                applicantDeptType = String.valueOf(firstNode.get("nodeType"));
+            }
+            if (firstNode.get("deptCode") != null) {
+                applicantDeptCode = String.valueOf(firstNode.get("deptCode"));
+            }
+            if (firstNode.get("leaderUserName") != null) {
+                applicantDeptLeaderName = String.valueOf(firstNode.get("leaderUserName"));
+            }
+        }
+        variables.put("applicantDeptName", applicantDeptName);
+        variables.put("applicantDeptType", applicantDeptType);
+        variables.put("applicantDeptCode", applicantDeptCode);
+        variables.put("applicantDeptLeaderName", applicantDeptLeaderName);
         // P4 会签缺陷修复：mode=all 的 member 节点编译为 collection=${approverList_<nodeId>}，
         // 但此前无人注入该变量导致会签节点运行时失败；现按设计稿在发起时补齐
         injectApproverLists(processKey, variables);
@@ -645,10 +899,10 @@ public class ApprovalService {
 
         jdbcTemplate.update(
                 "insert into appr_business_link(process_instance_id, process_def_key, business_type, business_id, "
-                        + "business_no, title, applicant_id, applicant_name, applicant_dept_id, status, form_key, "
-                        + "form_version, form_data) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        + "business_no, title, applicant_id, applicant_name, applicant_dept_id, applicant_dept_name, "
+                        + "status, form_key, form_version, form_data) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 instance.getId(), processKey, businessType, businessId, businessNo, title,
-                applicantId, applicantName, deptId, "running", businessType, 1, formJson);
+                applicantId, applicantName, deptId, deptName, "running", businessType, 1, formJson);
 
         if (ccUserIds != null && !ccUserIds.isEmpty()) {
             List<String> ccNames = ccUserNames == null ? Collections.emptyList() : ccUserNames;
@@ -1009,7 +1263,7 @@ public class ApprovalService {
         Map<String, LinkRow> result = new HashMap<>();
         jdbcTemplate.query(
                 "select process_instance_id, title, business_no, applicant_id, applicant_name, status, form_data, "
-                        + "business_type, business_id "
+                        + "business_type, business_id, applicant_dept_name, create_time "
                         + "from appr_business_link where process_instance_id in (" + placeholders + ")",
                 rs -> {
                     String instanceId = rs.getString("process_instance_id");
@@ -1021,7 +1275,9 @@ public class ApprovalService {
                             rs.getString("status"),
                             rs.getString("form_data"),
                             rs.getString("business_type"),
-                            rs.getObject("business_id", Long.class)));
+                            rs.getObject("business_id", Long.class),
+                            rs.getString("applicant_dept_name"),
+                            rs.getTimestamp("create_time")));
                 },
                 ids.toArray());
         return result;
@@ -1165,7 +1421,7 @@ public class ApprovalService {
                 .processInstanceId(instanceId).singleResult();
         List<Task> activeTasks = taskService.createTaskQuery().processInstanceId(instanceId).list();
         List<InstanceDetailVO.CurrentNode> currentNodes = activeTasks.stream()
-                .map(t -> new InstanceDetailVO.CurrentNode(t.getTaskDefinitionKey(), t.getName(), t.getAssignee()))
+                .map(t -> new InstanceDetailVO.CurrentNode(t.getTaskDefinitionKey(), t.getName(), currentAssignee(t)))
                 .toList();
         List<TaskDetailVO.TimelineItem> timeline = jdbcTemplate.query(
                 "select task_def_key, action, operator_name, comment, create_time from appr_task_action "
@@ -1182,12 +1438,190 @@ public class ApprovalService {
                 instance == null ? null : processName(instance.getProcessDefinitionId()),
                 link.title(),
                 link.businessNo(),
+                link.businessType(),
+                link.businessId(),
+                link.applicantName(),
                 link.status(),
                 link.formData(),
                 instance == null ? null : toLocal(instance.getStartTime()),
                 instance == null ? null : toLocal(instance.getEndTime()),
                 currentNodes,
-                timeline);
+                timeline,
+                buildNodeChain(instance, activeTasks, timeline),
+                loadCcUsers(instanceId));
+    }
+
+    /**
+     * 组装流程图节点链：以 BPMN 定义中的 userTask 顺序为准，叠加历史处理状态。
+     * BPMN 取不到时降级为「已走节点 + 当前节点」，保证前端不空。
+     */
+    private List<InstanceDetailVO.FlowNodeVO> buildNodeChain(HistoricProcessInstance instance,
+                                                             List<Task> activeTasks,
+                                                             List<TaskDetailVO.TimelineItem> timeline) {
+        if (instance == null) {
+            return Collections.emptyList();
+        }
+        Map<String, String> activeKeys = new HashMap<>();
+        for (Task task : activeTasks) {
+            activeKeys.put(task.getTaskDefinitionKey(), task.getName());
+        }
+        // 节点动作聚合（会签节点多任务实例共用同一 nodeKey）：action 取最后一次（判定驳回态），
+        // 操作人按首现顺序去重拼接，意见按时间序拼接
+        Map<String, String[]> lastAction = new HashMap<>();
+        for (TaskDetailVO.TimelineItem item : timeline) {
+            if (item.taskName() == null) {
+                continue;
+            }
+            lastAction.merge(item.taskName(),
+                    new String[]{item.action(), item.operatorName(), item.comment()},
+                    (old, cur) -> new String[]{
+                            cur[0],
+                            appendOperator(old[1], cur[1]),
+                            appendComment(old[2], cur[2]),
+                    });
+        }
+        // 历史 userTask 活动：完成时间与耗时
+        Map<String, HistoricActivityInstance> finished = new HashMap<>();
+        for (HistoricActivityInstance item : historyService.createHistoricActivityInstanceQuery()
+                .processInstanceId(instance.getId()).activityType("userTask").list()) {
+            if (item.getEndTime() == null) {
+                continue;
+            }
+            HistoricActivityInstance old = finished.get(item.getActivityId());
+            if (old == null || item.getEndTime().after(old.getEndTime())) {
+                finished.put(item.getActivityId(), item);
+            }
+        }
+
+        List<InstanceDetailVO.FlowNodeVO> chain = new ArrayList<>();
+        try {
+            BpmnModel model = repositoryService.getBpmnModel(instance.getProcessDefinitionId());
+            for (UserTask node : orderedUserTasks(model)) {
+                chain.add(toFlowNode(node.getId(), node.getName(), staticConfiguredUsers(node), activeKeys, finished, lastAction));
+            }
+        } catch (Exception e) {
+            log.warn("解析流程定义节点失败，降级为已走节点：instanceId={}", instance.getId(), e);
+            chain.clear();
+        }
+        if (chain.isEmpty()) {
+            // 降级：按处理顺序输出已走节点，末尾追加当前节点
+            Set<String> seen = new LinkedHashSet<>();
+            for (TaskDetailVO.TimelineItem item : timeline) {
+                if (item.taskName() != null && seen.add(item.taskName())) {
+                    chain.add(toFlowNode(item.taskName(), item.taskName(), Collections.emptyList(), activeKeys, finished, lastAction));
+                }
+            }
+            for (String key : activeKeys.keySet()) {
+                if (seen.add(key)) {
+                    chain.add(toFlowNode(key, activeKeys.get(key), Collections.emptyList(), activeKeys, finished, lastAction));
+                }
+            }
+        }
+        return chain;
+    }
+
+    private InstanceDetailVO.FlowNodeVO toFlowNode(String nodeKey, String nodeName, List<String> staticUsers,
+                                                   Map<String, String> activeKeys,
+                                                   Map<String, HistoricActivityInstance> finished,
+                                                   Map<String, String[]> lastAction) {
+        HistoricActivityInstance done = finished.get(nodeKey);
+        String status;
+        if (activeKeys.containsKey(nodeKey)) {
+            status = "active";
+        } else if (done != null) {
+            String action = lastAction.containsKey(nodeKey) ? lastAction.get(nodeKey)[0] : null;
+            status = "reject".equals(action) || "reject_back".equals(action) ? "rejected" : "done";
+        } else {
+            status = "pending";
+        }
+        LocalDateTime time = done == null ? null : toLocal(done.getEndTime());
+        Long duration = done == null || done.getDurationInMillis() == null
+                ? null : Math.max(0L, done.getDurationInMillis());
+        String operator = lastAction.containsKey(nodeKey) ? lastAction.get(nodeKey)[1] : null;
+        // 无审批记录的未开始节点回退到流程定义里静态配置的处理人（仅"指定成员"类可预解析）
+        List<String> handlers = StringUtils.hasText(operator) ? Arrays.asList(operator.split("、")) : staticUsers;
+        String comment = lastAction.containsKey(nodeKey) ? lastAction.get(nodeKey)[2] : null;
+        return new InstanceDetailVO.FlowNodeVO(nodeKey, nodeName, status, handlers, time, duration, comment);
+    }
+
+    /** 未开始节点的静态配置处理人：candidateUsers/assignee 为纯用户 ID 串（非 ${} 表达式）时返回，供流程图预显示预计审批人 */
+    private List<String> staticConfiguredUsers(UserTask node) {
+        String raw = node.getCandidateUsers() == null || node.getCandidateUsers().isEmpty()
+                ? node.getAssignee() : String.join(",", node.getCandidateUsers());
+        if (!StringUtils.hasText(raw) || raw.contains("${")) {
+            return Collections.emptyList();
+        }
+        return Arrays.asList(raw.split("\\s*,\\s*"));
+    }
+
+    /** 多人审批节点聚合操作人：按首现顺序去重拼接 */
+    private String appendOperator(String old, String cur) {
+        if (!StringUtils.hasText(cur) || (old != null && Arrays.asList(old.split("、")).contains(cur))) {
+            return old;
+        }
+        return !StringUtils.hasText(old) ? cur : old + "、" + cur;
+    }
+
+    /** 多人审批节点聚合意见：非空按时间序拼接 */
+    private String appendComment(String old, String cur) {
+        if (!StringUtils.hasText(cur)) {
+            return old;
+        }
+        return !StringUtils.hasText(old) ? cur : old + "；" + cur;
+    }
+
+    /** 沿连线从开始事件广度优先取 userTask，保证节点展示顺序与流程走向一致 */
+    private List<UserTask> orderedUserTasks(BpmnModel model) {
+        List<UserTask> result = new ArrayList<>();
+        if (model == null || model.getMainProcess() == null) {
+            return result;
+        }
+        Process process = model.getMainProcess();
+        FlowElement start = null;
+        for (FlowElement element : process.getFlowElements()) {
+            if (element instanceof StartEvent) {
+                start = element;
+                break;
+            }
+        }
+        if (!(start instanceof FlowNode)) {
+            return result;
+        }
+        Set<String> visited = new HashSet<>();
+        Deque<FlowNode> queue = new ArrayDeque<>();
+        queue.add((FlowNode) start);
+        while (!queue.isEmpty()) {
+            FlowNode node = queue.poll();
+            if (!visited.add(node.getId())) {
+                continue;
+            }
+            if (node instanceof UserTask) {
+                result.add((UserTask) node);
+            }
+            for (SequenceFlow flow : node.getOutgoingFlows()) {
+                FlowElement target = flow.getTargetFlowElement();
+                if (target instanceof FlowNode && !visited.contains(target.getId())) {
+                    queue.add((FlowNode) target);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 抄送人（按创建时间正序，按接收人去重） */
+    private List<InstanceDetailVO.CcUserVO> loadCcUsers(String instanceId) {
+        List<InstanceDetailVO.CcUserVO> rows = jdbcTemplate.query(
+                "select receiver_id, receiver_name from appr_cc where process_instance_id = ? order by create_time asc",
+                (rs, i) -> new InstanceDetailVO.CcUserVO(rs.getLong("receiver_id"), rs.getString("receiver_name")),
+                instanceId);
+        List<InstanceDetailVO.CcUserVO> users = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (InstanceDetailVO.CcUserVO row : rows) {
+            if (seen.add(row.id())) {
+                users.add(row);
+            }
+        }
+        return users;
     }
 
     // ---------------- 抄送 ----------------
@@ -1274,7 +1708,57 @@ public class ApprovalService {
         return timestamp == null ? null : timestamp.toLocalDateTime();
     }
 
+    /** 业务类型名称映射：business_type → business_name（绑定配置） */
+    private Map<String, String> loadBusinessNames() {
+        Map<String, String> result = new HashMap<>();
+        jdbcTemplate.query("select business_type, business_name from appr_business_binding", rs -> {
+            result.put(rs.getString("business_type"), rs.getString("business_name"));
+        });
+        return result;
+    }
+
+    /** 上节点名称：每个实例最新一条已完成历史任务（defKey, name），按结束时间倒序每个实例取第一条 */
+    private Map<String, String[]> loadPrevTasks(List<String> instanceIds) {
+        List<String> ids = instanceIds.stream().filter(StringUtils::hasText).distinct().toList();
+        if (ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        String placeholders = ids.stream().map(id -> "?").collect(Collectors.joining(","));
+        Map<String, String[]> result = new HashMap<>();
+        jdbcTemplate.query(
+                "select PROC_INST_ID_, TASK_DEF_KEY_, NAME_ from ACT_HI_TASKINST "
+                        + "where PROC_INST_ID_ in (" + placeholders + ") and END_TIME_ is not null "
+                        + "order by END_TIME_ desc",
+                rs -> {
+                    result.putIfAbsent(rs.getString("PROC_INST_ID_"),
+                            new String[] {rs.getString("TASK_DEF_KEY_"), rs.getString("NAME_")});
+                },
+                ids.toArray());
+        return result;
+    }
+
+    /** 最新操作记录：每个实例最新一条 appr_task_action（defKey, operator_name），按操作时间倒序每个实例取第一条 */
+    private Map<String, String[]> loadLastActions(List<String> instanceIds) {
+        List<String> ids = instanceIds.stream().filter(StringUtils::hasText).distinct().toList();
+        if (ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        String placeholders = ids.stream().map(id -> "?").collect(Collectors.joining(","));
+        Map<String, String[]> result = new HashMap<>();
+        jdbcTemplate.query(
+                "select process_instance_id, task_def_key, operator_name from appr_task_action "
+                        + "where process_instance_id in (" + placeholders + ") "
+                        + "order by create_time desc",
+                rs -> {
+                    result.putIfAbsent(rs.getString("process_instance_id"),
+                            new String[] {rs.getString("task_def_key"), rs.getString("operator_name")});
+                },
+                ids.toArray());
+        return result;
+    }
+
     private record LinkRow(String title, String businessNo, Long applicantId, String applicantName,
-                           String status, String formData, String businessType, Long businessId) {
+                           String status, String formData, String businessType, Long businessId,
+                           String applicantDeptName, java.util.Date createTime) {
     }
 }

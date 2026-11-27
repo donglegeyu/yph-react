@@ -10,6 +10,7 @@ import com.material.server.entity.SysUserDomain;
 import com.material.server.mapper.SysAuthApplyMapper;
 import com.material.server.mapper.SysUserDomainMapper;
 import com.material.server.service.AuditService;
+import com.material.server.service.NotifyMessageService;
 import com.material.server.service.SysAuthApplyService;
 import com.material.server.service.SysDeptService;
 import com.material.server.service.SysDomainService;
@@ -46,6 +47,7 @@ public class SysAuthApplyServiceImpl
     private final SysDeptService sysDeptService;
     private final ApprovalClient approvalClient;
     private final AuditService auditService;
+    private final NotifyMessageService notifyMessageService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -102,9 +104,12 @@ public class SysAuthApplyServiceImpl
             // P4 组织架构审批：发起时一次性注入部门链（链上第一条为本人部门）
             List<Map<String, Object>> deptChain = sysDeptService.getDeptChain(applicantId);
             Long deptId = deptChain.isEmpty() ? null : (Long) deptChain.get(0).get("deptId");
+            String deptName = deptChain.isEmpty() ? null : String.valueOf(deptChain.get(0).get("deptName"));
+            // 空串兜底：null 不注入流程变量会导致条件表达式求值失败，空串保证不匹配任何条件走默认分支
+            formData.put("deptName", deptName == null ? "" : deptName);
             Map<String, String> startResult = approvalClient.startInstance(BUSINESS_TYPE, entity.getId(),
-                    "PA" + entity.getId(), "权限申请-" + domain.getDomainName() + "-" + applicantName,
-                    formData, applicantId, applicantName, deptId, deptChain);
+                    "PA" + entity.getId(), "域申请-" + domain.getDomainName() + "-" + applicantName,
+                    formData, applicantId, applicantName, deptId, deptChain, deptName);
             if ("passedThrough".equals(startResult.get("result"))) {
                 // 防提权：权限申请不允许免审直通。置 failed 落库留痕（不抛异常，避免事务回滚丢失记录），
                 // 由 Controller 转错误提示
@@ -208,5 +213,30 @@ public class SysAuthApplyServiceImpl
             default -> log.warn("未知审批终态，忽略 status={} applyId={}", status, id);
         }
         updateById(exist);
+        sendResultNotify(exist, status);
+    }
+
+    /**
+     * 审批结果通知申请人（approved/rejected 发，withdrawn 不发）。
+     * 免审直通不发：权限申请场景 passedThrough 直接置 failed 且 instanceId 为 null；
+     * 节点兜底自动通过（autoFinished）有真实 instanceId，按 approved 正常发。
+     * 通知失败仅记日志，不回滚审批事务（与终态回调同策略）。
+     */
+    private void sendResultNotify(SysAuthApply exist, String status) {
+        if (!"approved".equals(status) && !"rejected".equals(status)) {
+            return;
+        }
+        if (exist.getApprovalInstanceId() == null || exist.getApplicantId() == null) {
+            return;
+        }
+        try {
+            Map<String, Object> params = Map.of(
+                    "businessNo", "PA" + exist.getId(),
+                    "resultDesc", "approved".equals(status) ? "通过" : "不通过",
+                    "targetName", exist.getTargetName() == null ? "" : exist.getTargetName());
+            notifyMessageService.sendByTemplate("approval_result", List.of(exist.getApplicantId()), params, null);
+        } catch (Exception e) {
+            log.error("权限申请审批结果通知发送失败 applyId={}", exist.getId(), e);
+        }
     }
 }

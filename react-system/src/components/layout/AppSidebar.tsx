@@ -11,9 +11,19 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { CompanySidebar, SvgIcon } from '@donglegeyu/company-ui'
-import type { SidebarFavoriteItem, SidebarMenuItem, SidebarUserInfo } from '@donglegeyu/company-ui'
+import { CompanyAccountSwitcher, CompanyMessage, CompanySidebar, SvgIcon } from '@donglegeyu/company-ui'
+import type { CompanyAccountItem, SidebarFavoriteItem, SidebarMenuItem, SidebarUserInfo } from '@donglegeyu/company-ui'
 import { useAppStore } from '@/store/app'
+import {
+  getCurrentAccountId,
+  isAccountExpired,
+  listAccounts,
+  removeAccount,
+  removeCurrentAccount,
+  switchToAccount,
+  upsertCurrentAccount,
+} from '@/utils/accounts'
+import type { SavedAccount } from '@/utils/accounts'
 import NotifyBell from './NotifyBell'
 import type { Domain } from '@/types'
 import { useDomains, useSysUsers } from '@/hooks'
@@ -294,6 +304,27 @@ export default function AppSidebar() {
       }
     }
 
+    // 审批详情页特例：/approval/instance-detail/{id}?from=todo|done|mine|cc → 选中来源列表页菜单。
+    // 该路径匹配不到任何菜单，若不映射会落入下方 else 的 clearExpandedKeys()，二级栏分组全部收起
+    if (!result && path.startsWith('/approval/instance-detail/')) {
+      const from = new URLSearchParams(location.search).get('from')
+      const fromListPath =
+        from === 'todo' ? '/approval/todo'
+        : from === 'done' ? '/approval/done'
+        : from === 'mine' ? '/approval/mine'
+        : from === 'cc' ? '/approval/cc'
+        : null
+      if (fromListPath) {
+        result = appStore.navigateToPath(fromListPath)
+      }
+    }
+
+    // 流程设计详情/编辑特例：/approval/admin/process/view|design/{id} 匹配不到菜单，
+    // 映射回「流程定义」列表页菜单，避免落入下方 clearExpandedKeys() 收起二级栏分组
+    if (!result && /^\/approval\/admin\/process\/(?:view|design)\/[^/]+$/.test(path)) {
+      result = appStore.navigateToPath('/approval/admin/process')
+    }
+
     if (result) {
       const menu = result.thirdMenu || result.secondMenu
       if (menu) {
@@ -311,6 +342,8 @@ export default function AppSidebar() {
 
   /* ---------------- 二级栏固定切换 ---------------- */
 
+  // 恢复固定/悬浮真实切换（组件库悬浮模式下点击二级叶子 100ms 后收起面板是 flyout 设计，
+  // 用户点底部按钮可随时切回固定态）。偏好持久化：localStorage 立即生效 + 后端按账号同步
   const handleSecondSidebarFixedChange = useCallback((fixed: boolean) => {
     useAppStore.setState({ secondSidebarFixed: fixed })
     localStorage.setItem('app:secondSidebarFixed', String(fixed))
@@ -347,9 +380,56 @@ export default function AppSidebar() {
     useAppStore.getState().saveCustomNavMenus(plain as never)
   }, [])
 
+  /* ---------------- 多账号切换 ---------------- */
+
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => listAccounts())
+
+  // 挂载时同步当前账号快照（token/权限可能在会话中被更新），保证面板数据最新
+  useEffect(() => {
+    upsertCurrentAccount()
+    setSavedAccounts(listAccounts())
+  }, [])
+
+  const accountItems = useMemo<CompanyAccountItem[]>(
+    () =>
+      savedAccounts.map((a) => ({
+        id: String(a.id),
+        nickname: a.nickname || a.realName || a.username,
+        username: a.username,
+        avatar: a.avatar,
+        current: String(a.id) === String(getCurrentAccountId()),
+      })),
+    [savedAccounts],
+  )
+
+  const handleSelectAccount = useCallback((account: CompanyAccountItem) => {
+    if (account.current) return
+    const target = listAccounts().find((a) => String(a.id) === String(account.id))
+    if (!target) return
+    if (isAccountExpired(target)) {
+      CompanyMessage.warning('该账号登录已过期，请重新登录')
+    }
+    switchToAccount(target.id)
+    // 整页跳转重置全部内存态；过期账号进入系统后首个请求 401 会兜底跳登录页
+    window.location.assign('/home')
+  }, [])
+
+  const handleAddAccount = useCallback(() => {
+    // 登录更多账号：整页跳登录页，当前登录态保留在快照列表，登录成功后作为新账号入列
+    window.location.assign('/login')
+  }, [])
+
+  const handleRemoveAccount = useCallback((account: CompanyAccountItem) => {
+    if (account.current) return
+    removeAccount(account.id)
+    setSavedAccounts(listAccounts())
+  }, [])
+
   /* ---------------- 退出登录 ---------------- */
 
   const handleLogout = useCallback(() => {
+    // 先移除当前账号快照（依赖 token/currentAccountId，需在清除登录态之前）
+    removeCurrentAccount()
     localStorage.removeItem('token')
     localStorage.removeItem('token:expiresAt')
     localStorage.removeItem('app:userInfo')
@@ -397,6 +477,14 @@ export default function AppSidebar() {
       }
       emptyImage={nullSvg}
       bottomExtra={<NotifyBell />}
+      accountSwitcher={
+        <CompanyAccountSwitcher
+          accounts={accountItems}
+          onSelectAccount={handleSelectAccount}
+          onAddAccount={handleAddAccount}
+          onRemoveAccount={handleRemoveAccount}
+        />
+      }
       onLogout={handleLogout}
     />
   )

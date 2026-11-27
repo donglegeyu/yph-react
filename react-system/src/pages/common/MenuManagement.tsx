@@ -13,6 +13,7 @@ import {
   CompanyEmpty,
   CompanyTag,
   CompanyMenu,
+  PageTitle,
   FilterForm,
   ActionCell,
   SvgIcon,
@@ -913,58 +914,61 @@ export default function MenuManagement() {
   return (
     <PageErrorBoundary>
     <div className="smart-list-template">
-      <div className="page-header">
-        <h2 className="page-title">菜单管理</h2>
-        <div className="page-header-actions">
-          <div className="page-header-line" />
-          <CompanyDropdown
-            open={dropdownOpen}
-            onOpenChange={setDropdownOpen}
-            popupRender={() => (
-              <CompanyMenu
-                onClick={handleMenuClick}
-                items={dropdownMenuItems}
-                style={{ minWidth: 200 }}
-              />
-            )}
-          >
-            <CompanyButton
-              size="small"
-              type="text"
-              className="dropdown-text-btn"
-            >
-              {getDropdownButtonText()}
-              {hasModified && hasSearched && (
-                <span className="modified-tag-inline">已修改</span>
+      <PageTitle
+        title="菜单管理"
+        titleExtra={
+          <>
+            {/* 官方示例同款：标题与视图切换器之间的分割线（样式由 PageTitle scss 提供） */}
+            <span className="page-title-divider" />
+            <CompanyDropdown
+              open={dropdownOpen}
+              onOpenChange={setDropdownOpen}
+              popupRender={() => (
+                <CompanyMenu
+                  onClick={handleMenuClick}
+                  items={dropdownMenuItems}
+                  style={{ minWidth: 200 }}
+                />
               )}
-              <SvgIcon
-                href={dropdownOpen ? 'up' : 'down'}
-                size={16}
-                style={{ marginLeft: 4 }}
-              />
-            </CompanyButton>
-          </CompanyDropdown>
+            >
+              <CompanyButton
+                size="small"
+                type="text"
+                className="dropdown-text-btn"
+              >
+                {getDropdownButtonText()}
+                {hasModified && hasSearched && (
+                  <span className="modified-tag-inline">已修改</span>
+                )}
+                <SvgIcon
+                  href={dropdownOpen ? 'up' : 'down'}
+                  size={16}
+                  style={{ marginLeft: 4 }}
+                />
+              </CompanyButton>
+            </CompanyDropdown>
 
-          {hasModified && hasSearched && (
-            <>
-              <CompanyButton
-                size="small"
-                className="save-filter-btn"
-                onClick={handleSave}
-              >
-                保存
-              </CompanyButton>
-              <CompanyButton
-                size="small"
-                className="save-filter-btn"
-                onClick={handleSaveAs}
-              >
-                另存为
-              </CompanyButton>
-            </>
-          )}
-        </div>
-      </div>
+            {hasModified && hasSearched && (
+              <>
+                <CompanyButton
+                  size="small"
+                  className="save-filter-btn"
+                  onClick={handleSave}
+                >
+                  保存
+                </CompanyButton>
+                <CompanyButton
+                  size="small"
+                  className="save-filter-btn"
+                  onClick={handleSaveAs}
+                >
+                  另存为
+                </CompanyButton>
+              </>
+            )}
+          </>
+        }
+      />
 
       <FilterForm
         modelValue={filterParams as Record<string, unknown>}

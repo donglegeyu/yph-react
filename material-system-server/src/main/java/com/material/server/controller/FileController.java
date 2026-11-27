@@ -29,7 +29,17 @@ public class FileController {
     private String urlPrefix;
 
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
-            "image/jpeg", "image/png", "image/gif", "image/webp"
+            // 图片
+            "image/jpeg", "image/png", "image/gif", "image/webp",
+            // PDF
+            "application/pdf",
+            // Word 文档
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            // Excel 表格
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "text/csv"
     );
 
     private static final long MAX_SIZE = 5 * 1024 * 1024;
@@ -44,7 +54,7 @@ public class FileController {
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {
-            return Result.error("仅支持 JPG/PNG/GIF/WEBP 格式");
+            return Result.error("仅支持图片(JPG/PNG/GIF/WEBP)、PDF、Word、Excel 格式");
         }
 
         String dateDir = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy/MM"));

@@ -259,8 +259,8 @@ export default function CraftsmanQuery() {
 
   useEffect(() => {
     registerStatusMap({
-      1: { text: '启用', color: 'status-approved' },
-      0: { text: '停用', color: 'status-rejected' },
+      1: { text: '启用', color: 'success' },
+      0: { text: '停用', color: 'error' },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -300,7 +300,7 @@ export default function CraftsmanQuery() {
 
       if (column.key === 'status') {
         return (
-          <Tag className={getStatusColor(String(craftsmanRecord.status))}>
+          <Tag color={getStatusColor(String(craftsmanRecord.status))}>
             {getStatusText(String(craftsmanRecord.status))}
           </Tag>
         )

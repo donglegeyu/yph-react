@@ -169,10 +169,10 @@ export interface ApiResponse<T = unknown> {
 }
 
 export interface PaginatedData<T> {
-  records: T[]
+  list: T[]
   total: number
-  current?: number
-  size?: number
+  pageNum?: number
+  pageSize?: number
 }
 
 // ========== 主题 ==========

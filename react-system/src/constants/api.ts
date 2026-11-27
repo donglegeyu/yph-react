@@ -37,6 +37,9 @@ export const API_ENDPOINTS = {
   // 采购订单
   PURCHASE_ORDERS: `${API_BASE}/purchase-orders`,
 
+  // 采购申请（招采中心>采购申请>常规采购）
+  PURCHASE_APPLICATIONS: `${API_BASE}/purchase-applications`,
+
   // 标签
   TAGS: `${API_BASE}/tags`,
 
@@ -46,6 +49,7 @@ export const API_ENDPOINTS = {
 
   // 工匠查询
   CRAFTSMEN: `${API_BASE}/craftsmen`,
+  CRAFTSMEN_CHECK_IDCARD: `${API_BASE}/craftsmen/check-idcard`,
   CRAFTSMAN_VIEWS: `${API_BASE}/craftsman-views`,
 
   // 工匠申请

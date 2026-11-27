@@ -3,6 +3,7 @@ package com.material.server.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.material.server.auth.UserContext;
 import com.material.server.client.ApprovalClient;
 import com.material.server.common.BusinessException;
 import com.material.server.dto.CraftsmanApplicationCreateDTO;
@@ -11,6 +12,7 @@ import com.material.server.entity.CraftsmanApplication;
 import com.material.server.mapper.CraftsmanApplicationMapper;
 import com.material.server.service.CraftsmanApplicationService;
 import com.material.server.service.CraftsmanService;
+import com.material.server.service.NotifyMessageService;
 import com.material.server.vo.CraftsmanApplicationVO;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -20,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -36,6 +39,7 @@ public class CraftsmanApplicationServiceImpl
     private final CraftsmanApplicationMapper craftsmanApplicationMapper;
     private final CraftsmanService craftsmanService;
     private final ApprovalClient approvalClient;
+    private final NotifyMessageService notifyMessageService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -46,6 +50,7 @@ public class CraftsmanApplicationServiceImpl
         entity.setApplicationType(dto.getApplicationType() == null ? "add" : dto.getApplicationType());
         entity.setStatus("draft");
         entity.setApplicant(dto.getApplicant());
+        entity.setRemark(dto.getRemark());
 
         CraftsmanCreateDTO form = dto.getFormData();
         if (form != null) {
@@ -74,6 +79,7 @@ public class CraftsmanApplicationServiceImpl
 
         exist.setApplicationType(dto.getApplicationType() == null ? exist.getApplicationType() : dto.getApplicationType());
         if (dto.getApplicant() != null) exist.setApplicant(dto.getApplicant());
+        if (dto.getRemark() != null) exist.setRemark(dto.getRemark());
 
         CraftsmanCreateDTO form = dto.getFormData();
         if (form != null) {
@@ -104,6 +110,10 @@ public class CraftsmanApplicationServiceImpl
 
         Long applicantId = exist.getId();
         String applicantName = exist.getApplicant();
+        // BUG-05：审批中心 applicantId 需为真实系统用户 ID（结果消息按此回发申请人）
+        Long applicantUserId = UserContext.get() == null ? null : UserContext.get().userId();
+        Long applicantDeptId = UserContext.get() == null ? null : UserContext.get().deptId();
+        exist.setApplicantUserId(applicantUserId);
         try {
             // form_data 存的是 JSON 字符串，审批中心 formData 期望对象，先反序列化
             Object formData;
@@ -112,11 +122,9 @@ public class CraftsmanApplicationServiceImpl
             } catch (Exception e) {
                 formData = exist.getFormData();
             }
-            // 工匠申请无系统 userId（applicant 为姓名字符串），不注入部门链；
-            // 含组织架构节点的流程在此场景下走节点兜底规则
             Map<String, String> startResult = approvalClient.startInstance(BUSINESS_TYPE, exist.getId(),
                     exist.getApplicationNo(), "工匠申请-" + exist.getName() + "-" + exist.getApplicationNo(),
-                    formData, applicantId, applicantName, null, null);
+                    formData, applicantUserId, applicantName, applicantDeptId, null, null);
             if ("passedThrough".equals(startResult.get("result"))) {
                 // 免审直通：审批绑定未就绪且为 optional 模式，直接按审批通过落终态
                 log.info("工匠申请免审直通 applicationNo={} reason={}", exist.getApplicationNo(), startResult.get("reason"));
@@ -209,6 +217,35 @@ public class CraftsmanApplicationServiceImpl
             default -> log.warn("未知审批终态，忽略 status={} applicationNo={}", status, exist.getApplicationNo());
         }
         updateById(exist);
+        sendResultNotify(exist, status);
+    }
+
+    /**
+     * 审批结果通知申请人（approved/rejected 发，withdrawn 不发，免审直通不发）。
+     * 工匠申请无系统 userId（applicant 为姓名字符串）→ 收件人为空则跳过；
+     * 免审直通 instanceId == null 不发（用户确认：直通即通过、无审批过程，不发结果通知）。
+     * 通知失败仅记日志，不回滚审批事务（与终态回调同策略）。
+     */
+    private void sendResultNotify(CraftsmanApplication exist, String status) {
+        if (!"approved".equals(status) && !"rejected".equals(status)) {
+            return;
+        }
+        if (exist.getApprovalInstanceId() == null) {
+            return;
+        }
+        // BUG-05：收件人为真实申请人 userId；无系统账号（历史数据）则跳过
+        Long receiverId = exist.getApplicantUserId();
+        if (receiverId == null) {
+            return;
+        }
+        try {
+            Map<String, Object> params = Map.of(
+                    "businessNo", exist.getApplicationNo() == null ? "" : exist.getApplicationNo(),
+                    "resultDesc", "approved".equals(status) ? "通过" : "不通过");
+            notifyMessageService.sendByTemplate("approval_result", List.of(receiverId), params, null);
+        } catch (Exception e) {
+            log.error("工匠申请审批结果通知发送失败 applicationNo={}", exist.getApplicationNo(), e);
+        }
     }
 
     private String generateApplicationNo() {
@@ -260,6 +297,7 @@ public class CraftsmanApplicationServiceImpl
         vo.setApplicant(entity.getApplicant());
         vo.setApplyTime(entity.getApplyTime());
         vo.setRejectReason(entity.getRejectReason());
+        vo.setRemark(entity.getRemark());
         vo.setApprovalInstanceId(entity.getApprovalInstanceId());
         vo.setFormData(entity.getFormData());
         vo.setCreateTime(entity.getCreateTime());

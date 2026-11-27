@@ -3,6 +3,8 @@ package com.material.server.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.material.server.auth.UserContext;
 import com.material.server.common.Result;
+import com.material.server.dto.DeptPermissionVO;
+import com.material.server.dto.RolePermissionVO;
 import com.material.server.dto.UserPermissionVO;
 import com.material.server.entity.*;
 import com.material.server.mapper.SysDomainMapper;
@@ -79,6 +81,31 @@ public class SysPermissionController {
         response.put("code", 200);
         response.put("data", result);
         return response;
+    }
+
+    /**
+     * 角色维度权限详情（权限查询页「按角色查」）：角色信息 + 菜单树 + 权限标识 + 数据范围。
+     */
+    @GetMapping("/roles/{id}/permissions")
+    public Result<RolePermissionVO> getRolePermissions(@PathVariable Long id) {
+        RolePermissionVO vo = sysPermissionService.getRolePermissions(id);
+        if (vo == null) {
+            return Result.error(404, "角色不存在");
+        }
+        return Result.success(vo);
+    }
+
+    /**
+     * 部门维度权限详情（权限查询页「按部门查」）：
+     * 部门信息 + sys_grant(DEPT) 授权角色列表（每角色权限概要）+ 聚合菜单/权限标识/数据范围。
+     */
+    @GetMapping("/depts/{id}/permissions")
+    public Result<DeptPermissionVO> getDeptPermissions(@PathVariable Long id) {
+        DeptPermissionVO vo = sysPermissionService.getDeptPermissions(id);
+        if (vo == null) {
+            return Result.error(404, "部门不存在");
+        }
+        return Result.success(vo);
     }
 
     @GetMapping("/domains/{id}/users")

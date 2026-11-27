@@ -58,8 +58,8 @@ export default function CategoryListView() {
   useEffect(() => {
     columnSettings.initFields(defaultColumnFields)
     registerStatusMap({
-      enabled: { text: '启用', color: 'status-approved' },
-      disabled: { text: '禁用', color: 'status-rejected' },
+      enabled: { text: '启用', color: 'success' },
+      disabled: { text: '禁用', color: 'error' },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -117,7 +117,7 @@ export default function CategoryListView() {
     (column: Record<string, unknown>, record: Record<string, unknown>) => {
       if (column.key === 'status') {
         return (
-          <Tag className={getStatusColor(record.status as string)}>
+          <Tag color={getStatusColor(record.status as string)}>
             {getStatusText(record.status as string)}
           </Tag>
         )

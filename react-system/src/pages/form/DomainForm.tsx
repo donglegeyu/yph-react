@@ -1,9 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { Key } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Tree, Input, Select, InputNumber, Table, Alert, Empty, Menu } from 'antd'
-import { SearchOutlined, DownOutlined } from '@ant-design/icons'
-import { CompanyButton, CompanyDrawer, CompanyDropdown, CompanyMessage, FormPageTemplate, SectionTitle, BaseInfoForm, type BaseInfoFormRef, IconSelect } from '@donglegeyu/company-ui'
+import { Menu } from 'antd'
+import type { TableColumnsType } from 'antd'
+import { CompanyButton, CompanyDrawer, CompanyDropdown, CompanyMessage, CompanyTree, CompanyInput, CompanySelect, CompanyInputNumber, CompanyTable, CompanyAlert, CompanyEmpty, FormPageTemplate, SectionTitle, BaseInfoForm, SvgIcon, type BaseInfoFormRef, IconSelect } from '@donglegeyu/company-ui'
 import { pinyin } from 'pinyin-pro'
 import { API_ENDPOINTS } from '@/constants/api'
 import './DomainForm.scss'
@@ -15,6 +15,34 @@ interface MoveTreeNode {
   children?: MoveTreeNode[]
 }
 
+// titleRender 回调按 CompanyTree 的 DataNode 逆变要求取最小结构（运行时传入的仍是 MoveTreeNode）
+interface MoveTreeTitleNode {
+  label?: string
+  disabled?: boolean
+}
+
+interface MenuTreeNode {
+  key: number
+  menuId: number
+  parentId: number | null
+  menuName: string
+  menuLevel: number
+  status: number
+  icon: string
+  sort: number
+  originalLabel: string
+  children?: MenuTreeNode[]
+}
+
+interface MenuTreeDataNode {
+  key: number
+  id: number
+  label: string
+  disableCheckbox?: boolean
+  disabled?: boolean
+  children?: MenuTreeDataNode[]
+}
+
 interface SystemMenu {
   id: number
   key?: string
@@ -22,6 +50,7 @@ interface SystemMenu {
   path?: string
   icon?: string
   status: number
+  level?: number
   parentId?: number | null
   sort?: number
   menuType?: string
@@ -39,6 +68,17 @@ interface DomainMenu {
   customParentId: number | null
   customLevel: number | null
   icon?: string
+}
+
+interface DomainMenuApiItem {
+  id?: number | string
+  menuId: number | string
+  domainId?: number | string
+  customLabel?: string
+  sort?: number | string
+  status?: number | string
+  customParentId?: number | string | null
+  customLevel?: number | string | null
 }
 
 interface DomainFormData {
@@ -122,10 +162,10 @@ export default function DomainForm() {
   const [moreDropdownOpen, setMoreDropdownOpen] = useState(false)
   const [menuSearchKeyword, setMenuSearchKeyword] = useState('')
   const [expandedKeys, setExpandedKeys] = useState<(string | number)[]>([])
-  const [checkedKeys, setCheckedKeys] = useState<(string | number)[]>([])
+  const [checkedKeys, setCheckedKeys] = useState<Key[]>([])
 
   const [moveDrawerVisible, setMoveDrawerVisible] = useState(false)
-  const [moveTargetRecord, setMoveTargetRecord] = useState<any>(null)
+  const [moveTargetRecord, setMoveTargetRecord] = useState<MenuTreeNode | null>(null)
   const [selectedMoveTargetId, setSelectedMoveTargetId] = useState<number | null>(null)
   const [moveExpandedKeys, setMoveExpandedKeys] = useState<string[]>([])
   const [moveTreeData, setMoveTreeData] = useState<MoveTreeNode[]>([])
@@ -212,14 +252,14 @@ export default function DomainForm() {
         const sysMenuMap = collectAllMenus(systemMenus)
         setMenuStatusMap(prev => {
           const next = new Map(prev)
-          ;(json.data || []).forEach((m: any) => {
+          ;(json.data || []).forEach((m: DomainMenuApiItem) => {
             if (!next.has(Number(m.menuId))) {
               next.set(Number(m.menuId), Number(m.status ?? 1))
             }
           })
           return next
         })
-        const menus: DomainMenu[] = (json.data || []).map((m: any) => {
+        const menus: DomainMenu[] = (json.data || []).map((m: DomainMenuApiItem) => {
           const menuId = Number(m.menuId)
           const sysMenu = sysMenuMap.get(menuId)
           return {
@@ -249,8 +289,8 @@ export default function DomainForm() {
     const addedMenuIds = new Set(domainMenus.map(m => m.menuId))
     const keyword = menuSearchKeyword
 
-    function filter(menus: SystemMenu[]): any[] {
-      const result: any[] = []
+    function filter(menus: SystemMenu[]): MenuTreeDataNode[] {
+      const result: MenuTreeDataNode[] = []
       for (const menu of menus) {
         const match = keyword
           ? menu.label.toLowerCase().includes(keyword.toLowerCase())
@@ -264,6 +304,7 @@ export default function DomainForm() {
           result.push({
             label: menu.label,
             id: menu.id,
+            key: menu.id,
             disableCheckbox: true,
             disabled: true,
             children,
@@ -275,6 +316,7 @@ export default function DomainForm() {
           result.push({
             label: `${menu.label}（已添加）`,
             id: menu.id,
+            key: menu.id,
             disableCheckbox: true,
             disabled: true,
             children,
@@ -285,6 +327,7 @@ export default function DomainForm() {
           result.push({
             label: menu.label,
             id: menu.id,
+            key: menu.id,
             children,
           })
         }
@@ -356,7 +399,7 @@ export default function DomainForm() {
       return null
     }
 
-    const buildTree = (parentId: number | null, depth: number): any[] => {
+    const buildTree = (parentId: number | null, depth: number): MenuTreeNode[] => {
       return domainMenus
         .filter(dm => getEffectiveParentId(dm) === parentId)
         .sort((a, b) => (a.sort || 0) - (b.sort || 0))
@@ -396,7 +439,7 @@ export default function DomainForm() {
     setExpandedKeys(keys.map(k => Number(k)))
   }
 
-  function onCheck(checked: any) {
+  function onCheck(checked: Key[] | { checked: Key[]; halfChecked: Key[] }) {
     if (Array.isArray(checked)) {
       setCheckedKeys(checked)
     } else {
@@ -486,13 +529,13 @@ export default function DomainForm() {
   }
 
   // -------- Menu table handlers --------
-  function handleMenuNameChange(record: any) {
+  function handleMenuNameChange(record: MenuTreeNode) {
     setDomainMenus(prev =>
       prev.map(m => m.menuId === record.menuId ? { ...m, customLabel: record.menuName } : m)
     )
   }
 
-  function handleStatusChange(record: any, status: number) {
+  function handleStatusChange(record: MenuTreeNode, status: number) {
     setDomainMenus(prev =>
       prev.map(m => m.menuId === record.menuId ? { ...m, status } : m)
     )
@@ -503,19 +546,19 @@ export default function DomainForm() {
     })
   }
 
-  function handleSortChange(record: any, sort: number | null) {
+  function handleSortChange(record: MenuTreeNode, sort: number | null) {
     setDomainMenus(prev =>
       prev.map(m => m.menuId === record.menuId ? { ...m, sort: sort ?? 0 } : m)
     )
   }
 
-  function handleMenuIconChange(record: any, icon: string) {
+  function handleMenuIconChange(record: MenuTreeNode, icon: string) {
     setDomainMenus(prev =>
       prev.map(m => m.menuId === record.menuId ? { ...m, icon } : m)
     )
   }
 
-  function handleRemoveMenu(record: any) {
+  function handleRemoveMenu(record: MenuTreeNode) {
     const removedMenuId = record.menuId
     setDomainMenus(prev => {
       const toRemove = new Set<number>([removedMenuId])
@@ -577,7 +620,7 @@ export default function DomainForm() {
   }
 
   // -------- Move drawer --------
-  function buildMoveTreeData(record: any): MoveTreeNode[] {
+  function buildMoveTreeData(record: MenuTreeNode): MoveTreeNode[] {
     const excludedMenuIds = new Set([Number(record.menuId)])
 
     function getSysMenuLabel(menuId: number): string {
@@ -662,7 +705,7 @@ export default function DomainForm() {
     return null
   }
 
-  function openMoveDrawer(record: any) {
+  function openMoveDrawer(record: MenuTreeNode) {
     setMoveTargetRecord(record)
     setSelectedMoveTargetId(null)
     setMoveTreeData(buildMoveTreeData(record))
@@ -709,7 +752,7 @@ export default function DomainForm() {
               }
               return find(systemMenus, parentDomainMenu.menuId)
             })()
-            return sysMenu ? (sysMenu as any).level ?? 1 : 1
+            return sysMenu ? sysMenu.level ?? 1 : 1
           })()
           newCustomLevel = parentLevel + 1
         }
@@ -823,7 +866,7 @@ export default function DomainForm() {
   }, [isEdit, params.id, systemMenus, fetchDomain, fetchDomainMenus])
 
   // -------- Column definitions --------
-  const menuColumns = [
+  const menuColumns: TableColumnsType<MenuTreeNode> = [
     {
       title: '菜单名称', key: 'menuName', width: 360,
       onCell: () => ({
@@ -835,15 +878,15 @@ export default function DomainForm() {
           padding: '4px 8px',
         }
       }),
-      render: (_: any, record: any) => (
+      render: (_, record) => (
         <div
           className="menu-name-cell"
           style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}
         >
-          <Input
+          <CompanyInput
             value={record.menuName}
             placeholder="自定义名称"
-            size="middle"
+            size="medium"
             className="menu-name-input"
             style={{ flex: 1, minWidth: 0 }}
             onChange={e => {
@@ -856,22 +899,22 @@ export default function DomainForm() {
     },
     {
       title: '菜单层级', key: 'menuLevel', width: 180,
-      render: (_: any, record: any) => (
-        <Input
+      render: (_, record) => (
+        <CompanyInput
           value={['一级', '二级', '三级'][record.menuLevel - 1] || '三级'}
           disabled
-          size="middle"
+          size="medium"
           style={{ width: '100%' }}
         />
       ),
     },
     {
       title: '状态', key: 'status', width: 160,
-      render: (_: any, record: any) => (
-        <Select
+      render: (_, record) => (
+        <CompanySelect
           value={record.status}
           options={statusOptions}
-          size="middle"
+          size="medium"
           style={{ width: '100%' }}
           onChange={(value) => handleStatusChange(record, value)}
         />
@@ -879,7 +922,7 @@ export default function DomainForm() {
     },
     {
       title: '图标', key: 'icon', width: 220,
-      render: (_: any, record: any) => (
+      render: (_, record) => (
         <IconSelect
           value={record.icon || ''}
           placeholder="选择图标"
@@ -892,19 +935,19 @@ export default function DomainForm() {
     },
     {
       title: '排序', key: 'sort', width: 160,
-      render: (_: any, record: any) => (
-        <InputNumber
+      render: (_, record) => (
+        <CompanyInputNumber
           value={record.sort}
           min={0}
-          size="middle"
+          size="medium"
           style={{ width: '100%' }}
-          onChange={(value) => handleSortChange(record, value)}
+          onChange={(value) => handleSortChange(record, typeof value === 'number' ? value : null)}
         />
       ),
     },
     {
       title: '操作', key: 'action', width: 120, fixed: 'right' as const,
-      render: (_: any, record: any) => (
+      render: (_, record) => (
         <div style={{ width: 120, display: 'flex', gap: 8 }}>
           <CompanyButton
             type="link"
@@ -927,7 +970,7 @@ export default function DomainForm() {
   ]
 
   // -------- Move tree title render --------
-  const moveTreeTitleRender = useCallback((nodeData: any) => {
+  const moveTreeTitleRender = useCallback((nodeData: MoveTreeTitleNode) => {
     const disabled = nodeData.disabled
     return (
       <span className={disabled ? 'tree-node-disabled' : ''}>
@@ -974,7 +1017,7 @@ export default function DomainForm() {
         <SectionTitle title={`域内菜单配置${formData.isDefault !== 1 ? ' (' + domainMenus.length + ')' : ''}`} />
         {formData.isDefault === 1 ? (
           <div style={{ marginBottom: 16 }}>
-            <Alert type="warning" showIcon message="默认域的域内菜单配置禁止修改，菜单数量、层级等与菜单管理的数据始终保持一致" />
+            <CompanyAlert type="warning" showIcon message="默认域的域内菜单配置禁止修改，菜单数量、层级等与菜单管理的数据始终保持一致" />
           </div>
         ) : (
           <div className="menu-config-header" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -1005,14 +1048,14 @@ export default function DomainForm() {
               )}
             >
               <CompanyButton type="text" style={{ color: 'var(--ant-color-primary)', paddingLeft: 8, paddingRight: 8 }}>
-                重置 <DownOutlined style={{ fontSize: 12 }} />
+                重置 <SvgIcon href="down" size={12} />
               </CompanyButton>
             </CompanyDropdown>
           </div>
         )}
 
         {formData.isDefault !== 1 && (
-          <Table
+          <CompanyTable
             className="domain-table-box"
             columns={menuColumns}
             dataSource={menuTreeData}
@@ -1045,16 +1088,16 @@ export default function DomainForm() {
       >
         <div className="drawer-content">
           <div className="drawer-search">
-            <Input
+            <CompanyInput
               value={menuSearchKeyword}
               onChange={e => setMenuSearchKeyword(e.target.value)}
               placeholder="搜索菜单"
               allowClear
-              prefix={<SearchOutlined />}
+              prefix={<SvgIcon href="search" size={14} />}
             />
           </div>
           <div className="drawer-tree">
-            <Tree
+            <CompanyTree
               treeData={filteredTreeData}
               expandedKeys={expandedKeys}
               checkable
@@ -1100,7 +1143,7 @@ export default function DomainForm() {
                 <span className="move-tree-node-label">一级菜单</span>
               </div>
               {moveTreeData.length > 0 ? (
-                <Tree
+                <CompanyTree
                   treeData={moveTreeData}
                   expandedKeys={moveExpandedKeys}
                   selectedKeys={selectedMoveTargetId !== null && selectedMoveTargetId !== 0 ? [String(selectedMoveTargetId)] : []}
@@ -1113,7 +1156,7 @@ export default function DomainForm() {
                   onExpand={onMoveTreeExpand}
                 />
               ) : (
-                <Empty description="暂无数据" />
+                <CompanyEmpty description="暂无数据" />
               )}
             </div>
           </div>

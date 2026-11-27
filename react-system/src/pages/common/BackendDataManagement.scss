@@ -4,28 +4,52 @@
   height: 100%;
   min-height: 0;
   padding: 0 12px;
-  gap: var(--company-padding);
+  gap: 0;
   background: var(--company-color-bg-layout);
   box-sizing: border-box;
 
-  .db-meta-summary {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--company-padding);
-    color: var(--company-color-text-tertiary);
-    font-size: var(--company-font-size);
+  // 统计卡片区：对齐 company-ui StatisticsListPage 的 slp-statistics 视觉契约
+  // （灰底页面上一排白卡，上标题下数值，hover 浮起阴影）；6 项一行平铺
+  .db-meta-statistics {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    column-gap: var(--company-margin-md);
+    row-gap: var(--company-margin-md);
+    margin-bottom: 12px;
 
-    b {
+    .db-meta-statistic-card {
+      display: flex;
+      flex-direction: column;
+      gap: var(--company-padding-xs);
+      padding: var(--company-margin-md) var(--company-padding-lg);
+      background: var(--company-color-bg-container);
+      border-radius: var(--company-radius-lg);
+      transition: box-shadow var(--company-motion-duration-mid) var(--company-motion-ease-in-out);
+
+      &:hover {
+        box-shadow: var(--company-box-shadow);
+      }
+    }
+
+    .db-meta-statistic-title {
+      font-size: var(--company-font-size);
+      color: var(--company-color-text-tertiary);
+      line-height: 22px;
+      height: 22px;
+    }
+
+    .db-meta-statistic-value {
+      font-size: var(--company-font-size-heading-3);
+      font-weight: var(--font-weight-semibold);
       color: var(--company-color-text);
-      font-weight: var(--company-font-weight-strong);
+      line-height: 1.33;
     }
   }
 
   .db-meta-body {
     flex: 1;
     display: flex;
-    gap: var(--company-padding);
+    gap: var(--company-margin-md);
     min-height: 0;
   }
 
@@ -44,7 +68,7 @@
       display: flex;
       flex-direction: column;
       gap: var(--company-padding-xs);
-      padding: var(--company-padding) 12px;
+      padding: 12px 12px var(--company-padding);
     }
 
     .db-meta-hidden-switch {
@@ -69,6 +93,11 @@
       // 缩进为 0 后，各层展开箭头同列、标题文字同列，不会挤压换行
       .ant-tree-indent-unit {
         width: 0;
+      }
+
+      // 收紧展开箭头与表名之间的间距
+      .ant-tree-switcher.ant-tree-switcher_open {
+        margin-right: 0;
       }
 
       // 滚动条样式化：轨道/thumb 默认全透明，悬停本区域时 thumb 才浮现

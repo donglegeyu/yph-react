@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { theme } from 'antd'
+import { useSearchParams } from 'react-router-dom'
 import {
   ActionCell,
   CompanyButton,
@@ -14,7 +16,9 @@ import type { ColumnField, FieldDefinition } from '@donglegeyu/company-ui'
 import { useDomains } from '@/hooks/useDomainPermission'
 
 /**
- * 我的申请（P3 权限自助申请）：员工申请域权限 → 审批 → 通过后自动授权。
+ * 域申请管理-测试（原「我的申请」，P3 权限自助申请）：申请域权限 → 审批 → 通过后自动授权。
+ * 定位：测试入口——左侧菜单按权限过滤，用户看不到未授权的域，自助申请缺乏真实场景，
+ *       故降级为测试用途；进度查询由「我发起的」(/approval/mine) 承担。
  * 接口：POST /api/auth-applies、GET /api/auth-applies/mine、POST /api/auth-applies/{id}/cancel
  */
 
@@ -69,12 +73,25 @@ const fields: FieldDefinition[] = [
       { label: '发起失败', value: 'failed' },
     ],
   },
-  { key: 'targetName', label: '目标域', type: 'item', width: 160, hideInFilter: true },
-  { key: 'tempDays', label: '授权期限', type: 'item', width: 110, hideInFilter: true },
-  { key: 'reason', label: '申请理由', type: 'item', hideInFilter: true },
-  { key: 'createTime', label: '申请时间', type: 'item', width: 170, hideInFilter: true },
-  { key: 'grantTime', label: '授权时间', type: 'item', width: 170, hideInFilter: true },
-  { key: 'rejectComment', label: '拒绝理由', type: 'item', hideInFilter: true },
+  { key: 'targetName', label: '目标域', type: 'input', width: 160 },
+  {
+    key: 'tempDays',
+    label: '授权期限',
+    type: 'select',
+    width: 110,
+    options: [
+      { label: '全部', value: '' },
+      { label: '永久', value: 0 },
+      { label: '1 天（临时）', value: 1 },
+      { label: '7 天（临时）', value: 7 },
+      { label: '15 天（临时）', value: 15 },
+      { label: '30 天（临时）', value: 30 },
+    ],
+  },
+  { key: 'reason', label: '申请理由', type: 'input' },
+  { key: 'createTime', label: '申请时间', type: 'daterange', width: 170 },
+  { key: 'grantTime', label: '授权时间', type: 'daterange', width: 170 },
+  { key: 'rejectComment', label: '拒绝理由', type: 'input' },
   { key: 'action', label: '操作', type: 'item', width: 90, fixed: 'right', hideInFilter: true },
 ]
 
@@ -100,14 +117,28 @@ interface FormValues {
 }
 
 export default function MyApply() {
+  const { token } = theme.useToken()
   const [form] = CompanyForm.useForm<FormValues>()
+  const [columnFields, setColumnFields] = useState<ColumnField[]>(defaultColumnFields)
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [loading, setLoading] = useState(true)
   const [records, setRecords] = useState<ApplyItem[]>([])
   const [total, setTotal] = useState(0)
   const [current, setCurrent] = useState(1)
   const [size, setSize] = useState(10)
-  const [status, setStatus] = useState('')
+  /** 筛选状态：onSearch/onReset 驱动（与列表字段一致），变化即重新拉取 */
+  const [filters, setFilters] = useState<{
+    status?: string
+    targetName?: string
+    tempDays?: string
+    reason?: string
+    createTimeFrom?: string
+    createTimeTo?: string
+    grantTimeFrom?: string
+    grantTimeTo?: string
+    rejectComment?: string
+  }>({})
   const [refreshKey, setRefreshKey] = useState(0)
 
   const [applyOpen, setApplyOpen] = useState(false)
@@ -119,19 +150,27 @@ export default function MyApply() {
     let ignore = false
     async function run() {
       try {
-        const params = new URLSearchParams({ current: String(current), size: String(size) })
-        if (status) params.set('status', status)
+        const params = new URLSearchParams({ pageNum: String(current), pageSize: String(size) })
+        if (filters.status) params.set('status', filters.status)
+        if (filters.targetName) params.set('targetName', filters.targetName)
+        if (filters.tempDays !== undefined) params.set('tempDays', filters.tempDays)
+        if (filters.reason) params.set('reason', filters.reason)
+        if (filters.createTimeFrom) params.set('createTimeFrom', filters.createTimeFrom)
+        if (filters.createTimeTo) params.set('createTimeTo', filters.createTimeTo)
+        if (filters.grantTimeFrom) params.set('grantTimeFrom', filters.grantTimeFrom)
+        if (filters.grantTimeTo) params.set('grantTimeTo', filters.grantTimeTo)
+        if (filters.rejectComment) params.set('rejectComment', filters.rejectComment)
         const res = await fetch(`/api/auth-applies/mine?${params.toString()}`)
         const json = await res.json()
         if (ignore) return
         if (json.code === 200 && json.data) {
-          setRecords(json.data.records || [])
+          setRecords(json.data.list || [])
           setTotal(json.data.total || 0)
         } else {
-          CompanyMessage.error(json.message || '我的申请加载失败')
+          CompanyMessage.error(json.message || '加载失败')
         }
       } catch {
-        if (!ignore) CompanyMessage.error('我的申请加载失败')
+        if (!ignore) CompanyMessage.error('加载失败')
       } finally {
         if (!ignore) setLoading(false)
       }
@@ -140,7 +179,7 @@ export default function MyApply() {
     return () => {
       ignore = true
     }
-  }, [current, size, status, refreshKey])
+  }, [current, size, filters, refreshKey])
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -154,6 +193,16 @@ export default function MyApply() {
       void fetchAllDomains().then(setDomainOptions)
     }
   }
+
+  // 从发起审批卡片直达（/approval/my-apply?apply=1）：进入即自动打开申请弹窗
+  useEffect(() => {
+    if (searchParams.get('apply') === '1') {
+      openApply()
+      searchParams.delete('apply')
+      setSearchParams(searchParams, { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleSubmit = async () => {
     try {
@@ -199,7 +248,7 @@ export default function MyApply() {
     }
   }
 
-  const toolbarRightActions = useMemo(
+  const toolbarActions = useMemo(
     () => (
       <CompanyButton type="primary" onClick={openApply}>
         申请权限
@@ -212,8 +261,10 @@ export default function MyApply() {
   return (
     <>
       <SmartListTemplate
-        title="我的申请"
+        title="域申请管理-测试"
         fields={fields}
+        columnFields={columnFields}
+        onColumnSettingsChange={setColumnFields}
         defaultColumnFields={defaultColumnFields}
         dataSource={records as unknown as Record<string, unknown>[]}
         loading={loading}
@@ -227,15 +278,28 @@ export default function MyApply() {
         onSearch={(data) => {
           setLoading(true)
           setCurrent(1)
-          setStatus((data.status as string) || '')
+          const createTime = data.createTime as string[] | undefined
+          const grantTime = data.grantTime as string[] | undefined
+          setFilters({
+            status: (data.status as string) || undefined,
+            targetName: (data.targetName as string) || undefined,
+            // 永久=0 是有效值，不能被 || undefined 吞掉
+            tempDays: data.tempDays === '' || data.tempDays == null ? undefined : String(data.tempDays),
+            reason: (data.reason as string) || undefined,
+            createTimeFrom: createTime?.[0],
+            createTimeTo: createTime?.[1],
+            grantTimeFrom: grantTime?.[0],
+            grantTimeTo: grantTime?.[1],
+            rejectComment: (data.rejectComment as string) || undefined,
+          })
         }}
         onReset={() => {
           setLoading(true)
           setCurrent(1)
-          setStatus('')
+          setFilters({})
         }}
         onRefresh={() => reload()}
-        toolbarRightActions={toolbarRightActions}
+        toolbarActions={toolbarActions}
         bodyCell={(column, record) => {
           const item = record as unknown as ApplyItem
           if (column.key === 'status') {
@@ -270,7 +334,7 @@ export default function MyApply() {
                           label: '撤销',
                           danger: true,
                           confirm: true,
-                          confirmTitle: `确定撤销「${item.targetName}」的权限申请吗？`,
+                          confirmTitle: `确定撤销「${item.targetName}」的域申请吗？`,
                           onClick: () => handleCancel(item),
                         },
                       ]
@@ -290,7 +354,7 @@ export default function MyApply() {
         onCancel={() => setApplyOpen(false)}
         okText="提交申请"
         confirmLoading={submitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <CompanyForm form={form} layout="vertical" initialValues={{ tempDays: 0 }}>
           <CompanyForm.Item
@@ -324,7 +388,7 @@ export default function MyApply() {
           <CompanyForm.Item name="tempDays" label="授权期限">
             <CompanySelect options={PERIOD_OPTIONS} />
           </CompanyForm.Item>
-          <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>
+          <div style={{ color: token.colorTextTertiary, fontSize: 12 }}>
             提交后由审批人审批，通过后自动授权；临时授权到期后次日自动回收。
           </div>
         </CompanyForm>

@@ -1,0 +1,92 @@
+/* 常规采购新增页：FormPageTemplate 标准表单页（响应式多列，同 CraftsmanForm 范式） */
+
+.regular-purchase-create {
+  // 表单区：label 自适应、最大 8em（组件库标准），控件统一撑满
+  &__form {
+    --company-label-max-width: 8em;
+
+    .ant-form-item-control {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ant-form-item-label > label {
+      align-items: center;
+      height: 32px;
+    }
+
+    .ant-form-item-control-input {
+      min-width: 0;
+    }
+
+    .ant-select,
+    .ant-cascader,
+    .ant-picker,
+    .ant-input,
+    .ant-input-number {
+      width: 100%;
+    }
+  }
+
+  // 页脚三按钮右对齐 + 分割线（样式对齐组件库 .form-footer-actions 内置形态）
+  &__footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 12px 16px;
+    border-top: 1px solid var(--color-border-secondary);
+  }
+
+  // 附件标题行：标题居左、上传按钮居右
+  &__section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  // 明细表必填列表头星号
+  &__req-title {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  // 明细编辑表：表头左对齐；单元格顶部对齐——报错文案在控件下方追加不参与对齐，
+  // 序号/操作列文本（22px 行高）下移 5px 与控件（32px 高）中心线对齐
+  &__edit-table {
+    .ant-table-thead > tr > th {
+      text-align: left;
+    }
+
+    .ant-table-tbody > tr > td {
+      vertical-align: top;
+    }
+
+    .ant-table-tbody > tr > td:last-child {
+      padding-top: 5px;
+    }
+  }
+
+  &__req {
+    margin-left: 2px;
+    color: var(--color-error, #ff4d4f);
+  }
+
+  &__cell-input {
+    width: 100%;
+  }
+
+  // 行内编辑单元格：编辑态容器（报错文案显示在控件下方，表单型报错）
+  &__cell-edit {
+    .regular-purchase-create__cell-error {
+      margin-top: 2px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--color-error, #ff4d4f);
+    }
+  }
+
+  &__add-btn {
+    margin-top: 12px;
+    margin-bottom: 24px;
+  }
+}

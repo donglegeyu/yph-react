@@ -24,15 +24,15 @@ public class SkillController {
 
     @GetMapping
     public Result<PageResult<Skill>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String skillName,
             @RequestParam(required = false) String category1,
             @RequestParam(required = false) String category2,
             @RequestParam(required = false) String category3,
             @RequestParam(required = false) String certificateType) {
 
-        Page<Skill> page = new Page<>(current, size);
+        Page<Skill> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<Skill> query = new LambdaQueryWrapper<>();
 
         if (skillName != null && !skillName.isEmpty()) {

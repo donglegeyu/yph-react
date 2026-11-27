@@ -21,10 +21,10 @@ public class DynamicQueryParam {
     private String table;
 
     /** 当前页，默认 1 */
-    private Integer current = 1;
+    private Integer pageNum = 1;
 
     /** 每页大小，默认 20，上限 200 */
-    private Integer size = 20;
+    private Integer pageSize = 20;
 
     /**
      * 查询列，逗号分隔；为空则 SELECT *

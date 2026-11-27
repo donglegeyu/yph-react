@@ -4,6 +4,7 @@ import com.material.approval.auth.RequirePerm;
 import com.material.approval.common.ApiResult;
 import com.material.approval.service.BusinessBindingService;
 import com.material.approval.service.BusinessBindingService.BindingRow;
+import com.material.approval.service.BusinessBindingService.StartEntryVO;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,6 +47,12 @@ public class BusinessBindingController {
         }
         return ApiResult.ok(bindingService.list(businessName, businessType, processKey,
                 approvalMode, enabled, updateTimeFrom, updateTimeTo));
+    }
+
+    /** 发起审批入口页卡片数据：白名单 ∪ 绑定配置 + 我的进行中数量（登录即可） */
+    @GetMapping("/start-entries")
+    public ApiResult<List<StartEntryVO>> startEntries() {
+        return ApiResult.ok(bindingService.startEntries());
     }
 
     @PostMapping

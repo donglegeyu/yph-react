@@ -19,13 +19,13 @@ public class PurchaseOrderController {
 
     @GetMapping
     public Result<PageResult<PurchaseOrder>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "100") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "100") Integer pageSize,
             @RequestParam(required = false) String orderNo,
             @RequestParam(required = false) String supplierName,
             @RequestParam(required = false) String status) {
         
-        Page<PurchaseOrder> page = new Page<>(current, size);
+        Page<PurchaseOrder> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<PurchaseOrder> query = new LambdaQueryWrapper<>();
         
         if (orderNo != null && !orderNo.isEmpty()) {

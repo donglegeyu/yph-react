@@ -16,9 +16,9 @@
       margin-bottom: 8px;
     }
 
-    .pd-branch-editor-cond {
+    .pd-branch-cond-row {
       display: flex;
-      gap: 10px;
+      gap: 8px;
 
       .ant-form-item {
         flex: 1;
@@ -26,11 +26,57 @@
       }
     }
 
+    .pd-branch-cond-hint {
+      font-size: 12px;
+      color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+      margin-top: 6px;
+    }
+
     .pd-branch-editor-tip {
       font-size: 12px;
       color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
       margin-top: 6px;
     }
+  }
+
+  // multi 审批人来源行：来源下拉 + 联动取值控件 + 删除按钮
+  .pd-approver-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+
+    &:not(:last-child) {
+      margin-bottom: 8px;
+    }
+
+    .ant-form-item {
+      margin-bottom: 0;
+    }
+
+    .pd-approver-row-source {
+      flex: 0 0 116px;
+    }
+
+    .pd-approver-row-value {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .pd-approver-row-del {
+      flex: none;
+    }
+  }
+
+  .pd-approver-row-hint {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    font-size: 12px;
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  }
+
+  .pd-approver-add {
+    margin-top: 10px;
   }
 
   .pd-drawer-tip {
@@ -61,7 +107,34 @@
 
 // ---------- 标题栏（FormPageTemplate PageTitle 区域） ----------
 .form-page-title {
+  // 新建态：流程标识输入框（名称已改为标题就地编辑，不再占输入框）
   .pd-name-input {
+    flex: 0 0 320px;
+
+    .ant-input {
+      font-size: 13px;
+    }
+  }
+
+  // 流程名称显示态：文本 + 编辑图标（点击进入就地编辑）
+  .pd-name-display {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 320px;
+
+    .pd-name-text {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  // 流程名称编辑态输入框（Enter/对勾提交，Esc 取消）
+  .pd-name-edit-input {
     flex: 0 1 320px;
 
     .ant-input {
@@ -70,10 +143,30 @@
     }
   }
 
+  .pd-name-edit-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--ant-border-radius-sm, 4px);
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      color: var(--ant-color-primary, #f95914);
+      background: var(--ant-color-primary-bg, #fff1e6);
+    }
+  }
+
+  // 查看态：流程名称改由 DetailPageTemplate 信息小卡片展示，标题栏不再放名称文本
+
   .pd-topbar-meta {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: none;
     color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
     font-size: 13px;
   }
@@ -98,15 +191,17 @@
   }
 
   .pd-canvas {
-    padding: 8px 0 16px;
+    padding: 16px 0 16px;
     display: flex;
-    justify-content: center;
+    // 嵌套条件分支展开后画布可能超宽：横向滚动；居中用子元素 margin auto（避免超宽时左端被裁剪滚不到）
+    overflow-x: auto;
   }
 
   .pd-flow {
     display: flex;
     flex-direction: column;
     align-items: center;
+    margin: 0 auto;
   }
 
   // 节点间的「+」插入按钮
@@ -225,6 +320,8 @@
   }
 
   // 条件分支容器
+  // 注意：不加 max-width——嵌套分支按内容撑宽（max-content 链向上传播），
+  // 设上限会导致内层不换行分支溢出父容器边框（层级视觉脱套），超宽由 .pd-canvas 横向滚动兜底
   .pd-condition {
     background: var(--ant-color-bg-container, #ffffff);
     border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
@@ -232,7 +329,6 @@
     padding: 12px;
     box-shadow: 0 1px 4px rgba(31, 35, 41, 0.06);
     position: relative;
-    max-width: 900px;
     transition: border-color 0.12s ease;
 
     &:hover {
@@ -272,13 +368,16 @@
       display: flex;
       align-items: stretch;
       gap: 10px;
-      flex-wrap: wrap;
+      // 分支横向并排不换行：嵌套条件分支展开后总宽超出时由 .pd-canvas 横向滚动
+      flex-wrap: nowrap;
     }
   }
 
   // 单个分支列
   .pd-branch {
-    width: 230px;
+    // 嵌套条件分支会横向展开：min-width 保底、按内容自然撑宽，兄弟分支等高（stretch）
+    min-width: 230px;
+    flex: 0 0 auto;
     background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.04));
     border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
     border-radius: 8px;
@@ -347,5 +446,123 @@
     &:hover {
       background: var(--ant-color-primary-bg, #fff1e6);
     }
+  }
+}
+
+// ---------- 查看态（/view/ 路由）：复用设计器样式只读展示，关闭全部编辑交互表现 ----------
+.process-designer.pd-readonly {
+  // 画布 + 右侧节点信息面板双栏布局
+  .pd-view-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    width: 100%;
+
+    .pd-canvas {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  // 右侧节点信息面板：sticky 跟随滚动，点击左侧节点后展示其编辑态配置
+  .pd-info-panel {
+    position: sticky;
+    top: 16px;
+    margin-top: 16px;
+    flex: 0 0 300px;
+    align-self: flex-start;
+    padding: 0 0 14px 16px;
+    min-height: 120px;
+  }
+
+  // 画布与信息面板之间的垂直分割线
+  .pd-view-divider {
+    flex: 0 0 1px;
+    align-self: stretch;
+    margin-top: 16px;
+    background: var(--ant-color-split, rgba(5, 5, 5, 0.06));
+  }
+
+  .pd-info-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    margin-bottom: 10px;
+  }
+
+  .pd-info-panel-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  }
+
+  .pd-info-row {
+    display: flex;
+    align-items: flex-start;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .pd-info-label {
+    flex: 0 0 96px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+  }
+
+  .pd-info-value {
+    flex: 1;
+    min-width: 0;
+    color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+    word-break: break-all;
+  }
+
+  .pd-info-empty {
+    padding: 32px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  }
+
+  // 选中节点卡片高亮（与右侧面板联动）
+  .pd-node-selected {
+    border-color: var(--ant-color-primary, #f95914);
+    box-shadow: 0 0 0 2px rgba(249, 89, 20, 0.15);
+  }
+
+  // 节点间连接线（编辑态此位置是「+」插入按钮，兼做连线）：竖线 + 向下箭头标明流向
+  .pd-flow-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    .pd-flow-arrow-line {
+      width: 2px;
+      height: 14px;
+      background: var(--ant-color-border, #d9d9d9);
+    }
+
+    .pd-flow-arrow-head {
+      width: 0;
+      height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 6px solid var(--ant-color-border, #d9d9d9);
+    }
+  }
+
+  .pd-node,
+  .pd-condition,
+  .pd-condition-head,
+  .pd-branch-head {
+    cursor: default;
+  }
+
+  // 未选中的节点 hover 不高亮（选中态橙色边框优先，避免 hover 灰边盖过选中样式）
+  .pd-node:hover:not(.pd-node-selected),
+  .pd-condition:hover {
+    border-color: var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 1px 4px rgba(31, 35, 41, 0.06);
   }
 }

@@ -30,17 +30,17 @@ public class TaskController {
     @GetMapping("/todo")
     @RequirePerm("approval:todo:view")
     public ApiResult<PageData<TaskVO>> todo(
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String applicantName,
-            @RequestParam(required = false) String processName,
+            @RequestParam(required = false) String businessName,
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String taskName,
             @RequestParam(required = false) String createTimeFrom,
             @RequestParam(required = false) String createTimeTo) {
-        return ApiResult.ok(approvalService.todo(UserContext.require(), keyword, applicantName, processName,
-                title, taskName, createTimeFrom, createTimeTo, current, size));
+        return ApiResult.ok(approvalService.todo(UserContext.require(), keyword, applicantName, businessName,
+                title, taskName, createTimeFrom, createTimeTo, pageNum, pageSize));
     }
 
     @GetMapping("/{taskId}")

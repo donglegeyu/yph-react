@@ -42,24 +42,24 @@ public class SysGrantController {
     private final SysRoleMapper sysRoleMapper;
     private final PermissionService permissionService;
 
-    /** GET /api/sys-grants?principalType=DEPT&principalId=2&current=1&size=20 */
+    /** GET /api/sys-grants?principalType=DEPT&principalId=2&pageNum=1&pageSize=20 */
     @GetMapping
     public Result<PageResult<SysGrant>> list(
             @RequestParam(required = false) String principalType,
             @RequestParam(required = false) Long principalId,
             @RequestParam(required = false) Long roleId,
             @RequestParam(required = false) Integer enabled,
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size) {
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize) {
         LambdaQueryWrapper<SysGrant> query = new LambdaQueryWrapper<>();
         query.eq(principalType != null && !principalType.isBlank(), SysGrant::getPrincipalType, principalType)
                 .eq(principalId != null, SysGrant::getPrincipalId, principalId)
                 .eq(roleId != null, SysGrant::getRoleId, roleId)
                 .eq(enabled != null, SysGrant::getEnabled, enabled)
                 .orderByDesc(SysGrant::getCreateTime);
-        Page<SysGrant> page = new Page<>(current, size);
+        Page<SysGrant> page = new Page<>(pageNum, pageSize);
         sysGrantService.page(page, query);
-        return Result.success(PageResult.of(page.getRecords(), page.getTotal(), current, size));
+        return Result.success(PageResult.of(page.getRecords(), page.getTotal(), pageNum, pageSize));
     }
 
     /** 新增挂角色（同主体+同角色重复挂载直接报错） */

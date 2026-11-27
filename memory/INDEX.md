@@ -1,7 +1,7 @@
 # Memory Index
 
 > Last updated: 2026-06-16
-> 项目：逸品汇中台系统（yph-react，React 19 + Spring Boot）
+> 项目：壹品慧中台系统（yph-react，React 19 + Spring Boot）
 
 ---
 
@@ -22,7 +22,7 @@
 
 ## Quick Access
 
-- **当前项目**: 逸品汇中台系统（yph-react）
+- **当前项目**: 壹品慧中台系统（yph-react）
 - **用户信息**: [前行的大熊](./people/xiongdongying.md)
 - **技术栈**: React 19 + TypeScript + Ant Design 6 / Spring Boot 3 + MyBatis-Plus
 - **项目入口**: [CLAUDE.md](../CLAUDE.md)

@@ -31,10 +31,10 @@ public final class AiContextPromptBuilder {
     private static final int MAX_COLUMNS = 8;
     private static final int MAX_KEY_FIELDS = 8;
 
-    static final String SYSTEM_HINT = "你是逸品汇中台系统的 AI 助手。以下仅提供用户当前所在页面的位置信息"
+    static final String SYSTEM_HINT = "你是壹品慧中台系统的 AI 助手。以下仅提供用户当前所在页面的位置信息"
             + "（应用、域、用户、路由、菜单），不包含页面内数据（列表条数、记录字段、筛选项等）。"
             + "你只知道位置，不知道页面内数据；不确定就说不确定，不要编造。";
-    static final String PAGE_HINT = "你是逸品汇中台系统的 AI 助手。以下为系统采集的当前页面上下文，"
+    static final String PAGE_HINT = "你是壹品慧中台系统的 AI 助手。以下为系统采集的当前页面上下文，"
             + "仅作参考，不代表权限，不得编造数据；不确定时请明确说明。";
 
     private AiContextPromptBuilder() {

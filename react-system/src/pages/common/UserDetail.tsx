@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Skeleton } from 'antd'
+import { theme } from 'antd'
 import {
+  CompanySkeleton,
   CompanyTag,
   DetailPageTemplate,
   type DetailFieldItem,
@@ -69,6 +70,7 @@ export default function UserDetail() {
   const [loading, setLoading] = useState(true)
   const [permLoading, setPermLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('detail')
+  const { token } = theme.useToken()
 
   useEffect(() => {
     if (!id) return
@@ -112,7 +114,7 @@ export default function UserDetail() {
   if (loading) {
     return (
       <div style={{ padding: 24 }}>
-        <Skeleton active paragraph={{ rows: 6 }} />
+        <CompanySkeleton active paragraph={{ rows: 6 }} />
       </div>
     )
   }
@@ -176,8 +178,8 @@ export default function UserDetail() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 32px', padding: '16px 0' }}>
           {allFields.map((field) => (
             <div key={field.label} style={{ display: 'flex', lineHeight: '22px' }}>
-              <span style={{ color: 'rgba(0,0,0,0.45)', marginRight: 4 }}>{field.label}：</span>
-              <span style={{ color: 'rgba(0,0,0,0.88)' }}>{field.value}</span>
+              <span style={{ color: token.colorTextTertiary, marginRight: 4 }}>{field.label}：</span>
+              <span style={{ color: token.colorText }}>{field.value}</span>
             </div>
           ))}
         </div>
@@ -187,14 +189,14 @@ export default function UserDetail() {
       key: 'permission',
       label: '菜单权限',
       children: permLoading ? (
-        <Skeleton active paragraph={{ rows: 4 }} />
+        <CompanySkeleton active paragraph={{ rows: 4 }} />
       ) : (
         <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div>
             <div style={{ fontWeight: 500, marginBottom: 8 }}>角色权限</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {rbacRoles.length === 0 ? (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+                <span style={{ color: token.colorTextTertiary }}>--</span>
               ) : (
                 rbacRoles.map((r) => (
                   <CompanyTag key={r.id} color="warning">
@@ -208,7 +210,7 @@ export default function UserDetail() {
             <div style={{ fontWeight: 500, marginBottom: 8 }}>可访问菜单</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {rbacMenus.length === 0 ? (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+                <span style={{ color: token.colorTextTertiary }}>--</span>
               ) : (
                 rbacMenus.map((m) => (
                   <CompanyTag key={m.id} color="processing">
@@ -222,7 +224,7 @@ export default function UserDetail() {
             <div style={{ fontWeight: 500, marginBottom: 8 }}>按钮权限标识</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {rbacPerms.length === 0 ? (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>--</span>
+                <span style={{ color: token.colorTextTertiary }}>--</span>
               ) : (
                 rbacPerms.map((p, idx) => (
                   <CompanyTag key={idx} className="ud-tag-default">
@@ -245,7 +247,7 @@ export default function UserDetail() {
             alignItems: 'center',
             justifyContent: 'center',
             height: 200,
-            color: 'rgba(0,0,0,0.45)',
+            color: token.colorTextTertiary,
           }}
         >
           暂无变更记录

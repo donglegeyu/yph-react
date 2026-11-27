@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,6 +31,27 @@ public class BusinessCallbackClient {
 
     @Value("${app.callback.key:internal-callback-key}")
     private String callbackKey;
+
+    /** 已注册回调处理器的业务类型白名单（{value,label}），主服务 /api/internal 放行无需密钥；失败返回空列表 */
+    public List<Map<String, String>> fetchRegisteredBusinessTypes() {
+        try {
+            Map<?, ?> result = restTemplate.getForObject(baseUrl + "/api/internal/approval-business-types", Map.class);
+            if (result != null && Integer.valueOf(200).equals(result.get("code")) && result.get("data") instanceof List<?> list) {
+                return list.stream()
+                        .filter(item -> item instanceof Map<?, ?> m
+                                && m.get("value") instanceof String && m.get("label") instanceof String)
+                        .map(item -> {
+                            Map<?, ?> m = (Map<?, ?>) item;
+                            return Map.of("value", (String) m.get("value"), "label", (String) m.get("label"));
+                        })
+                        .toList();
+            }
+            log.warn("业务类型白名单响应异常 result={}", result);
+        } catch (Exception e) {
+            log.error("获取业务类型白名单失败 baseUrl={}", baseUrl, e);
+        }
+        return List.of();
+    }
 
     /**
      * @param status 终态：approved / rejected / withdrawn

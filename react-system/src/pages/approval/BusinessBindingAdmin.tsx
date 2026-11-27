@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Space } from 'antd'
 import {
   ActionCell,
   CompanyButton,
@@ -20,6 +21,7 @@ import {
   saveBusinessBinding,
   toggleBusinessBinding,
   type BusinessBindingItem,
+  type BusinessTypeOption,
   type ProcessDesignItem,
 } from './api'
 
@@ -62,10 +64,11 @@ const defaultColumnFields: ColumnField[] = [
   { key: 'updateTime', label: '更新时间', visible: true, width: 170 },
 ]
 
-interface BusinessTypeOption {
-  value: string
-  label: string
-}
+/** 申请标题模板通用变量（与审批侧 ApprovalService#renderTitleTemplate 对齐） */
+const TITLE_COMMON_VARS = ['业务名称', '申请人', '业务编号', '发起日期']
+
+/** 标题模板段间固定分隔符 */
+const TITLE_SEG_SEPARATOR = '-'
 
 interface EditState {
   open: boolean
@@ -75,6 +78,7 @@ interface EditState {
 
 export default function BusinessBindingAdmin() {
   const [loading, setLoading] = useState(true)
+  const [columnFields, setColumnFields] = useState<ColumnField[]>(defaultColumnFields)
   const [records, setRecords] = useState<BusinessBindingItem[]>([])
   const [businessTypes, setBusinessTypes] = useState<BusinessTypeOption[]>([])
   const [designs, setDesigns] = useState<ProcessDesignItem[]>([])
@@ -132,13 +136,57 @@ export default function BusinessBindingAdmin() {
   /** 已发布流程定义 key 集合，用于绑定流程下拉 */
   const publishedKeys = useMemo(() => new Set(designs.map((d) => d.processKey)), [designs])
 
+  /** 当前选中业务类型（标题模板的表单字段组随其联动） */
+  const watchedBusinessType = CompanyForm.useWatch('businessType', form)
+  const seg1 = CompanyForm.useWatch('titleSeg1', form)
+  const seg2 = CompanyForm.useWatch('titleSeg2', form)
+  const seg3 = CompanyForm.useWatch('titleSeg3', form)
+
+  /** 当前业务类型可用于标题模板的表单字段 */
+  const businessFields = useMemo(
+    () => businessTypes.find((type) => type.value === watchedBusinessType)?.fields ?? [],
+    [businessTypes, watchedBusinessType],
+  )
+
+  /** 标题模板分组选项：通用变量固定，表单字段随业务类型联动 */
+  const titleSegGroups = useMemo(() => {
+    const groups: { label: string; options: { value: string; label: string }[] }[] = [
+      {
+        label: '通用变量',
+        options: TITLE_COMMON_VARS.map((name) => ({ value: `{${name}}`, label: `{${name}}` })),
+      },
+    ]
+    if (businessFields.length) {
+      groups.push({
+        label: '表单字段',
+        options: businessFields.map((field) => ({ value: `{${field.key}}`, label: `{${field.label}}` })),
+      })
+    }
+    return groups
+  }, [businessFields])
+
+  /** 单段下拉 options：分组选项 + 段值不在选项集时的自定义兜底项（兼容历史手工模板） */
+  const segOptionsWith = (value?: string) => {
+    const known = titleSegGroups.some((group) => group.options.some((opt) => opt.value === value))
+    if (value && !known) {
+      return [...titleSegGroups, { label: '自定义', options: [{ value, label: value }] }]
+    }
+    return titleSegGroups
+  }
+
   const openEdit = (record: BusinessBindingItem | null) => {
     setEdit({ open: true, record })
+    // 历史模板按 - 拆为三段回显；段数超过 3 时多余内容并入第三段，避免保存时丢失
+    const segs = (record?.titleTemplate ?? '').split(TITLE_SEG_SEPARATOR)
     form.setFieldsValue({
       businessType: record?.businessType,
       businessName: record?.businessName,
       processKey: record?.processKey ?? undefined,
       approvalMode: record?.approvalMode ?? 'required',
+      entryPath: record?.entryPath ?? undefined,
+      titleSeg1: segs[0] || undefined,
+      titleSeg2: segs[1] || undefined,
+      titleSeg3: segs.slice(2).join(TITLE_SEG_SEPARATOR) || undefined,
       enabled: record?.enabled ?? true,
       remark: record?.remark ?? undefined,
     })
@@ -153,6 +201,11 @@ export default function BusinessBindingAdmin() {
         businessName: values.businessName,
         processKey: values.processKey || null,
         approvalMode: values.approvalMode,
+        entryPath: values.entryPath || null,
+        titleTemplate:
+          [values.titleSeg1, values.titleSeg2, values.titleSeg3]
+            .filter(Boolean)
+            .join(TITLE_SEG_SEPARATOR) || null,
         enabled: values.enabled,
         remark: values.remark || null,
       })
@@ -191,6 +244,8 @@ export default function BusinessBindingAdmin() {
       <SmartListTemplate
         title="业务流程配置"
         fields={fields}
+        columnFields={columnFields}
+        onColumnSettingsChange={setColumnFields}
         defaultColumnFields={defaultColumnFields}
         dataSource={records as unknown as Record<string, unknown>[]}
         loading={loading}
@@ -214,7 +269,7 @@ export default function BusinessBindingAdmin() {
           setFilters({})
         }}
         onRefresh={() => reload()}
-        titleRightActions={
+        toolbarActions={
           <CompanyButton type="primary" onClick={() => openEdit(null)}>
             新增绑定
           </CompanyButton>
@@ -333,6 +388,34 @@ export default function BusinessBindingAdmin() {
                 { value: 'optional', label: '可免审：绑定未就绪时提交即通过' },
               ]}
             />
+          </CompanyForm.Item>
+          <CompanyForm.Item
+            name="entryPath"
+            label="发起入口路径"
+            rules={[
+              { pattern: /^\/.*/, message: '入口路径必须以前端路由前缀 / 开头' },
+            ]}
+            extra="选填；填写后「发起审批」页卡片可点击跳转到该业务页面，如 /craftsman-search"
+          >
+            <CompanyInput placeholder="如：/craftsman-search" maxLength={200} allowClear />
+          </CompanyForm.Item>
+          <CompanyForm.Item
+            label="申请标题模板"
+            extra="按顺序以「-」拼接生成申请标题，可只选一段；「表单字段」随业务类型联动，变量取不到时留空。全部留空则沿用各业务默认标题"
+          >
+            <Space size={6} style={{ display: 'flex' }}>
+              <CompanyForm.Item name="titleSeg1" noStyle>
+                <CompanySelect placeholder="第一段" allowClear style={{ width: 136 }} options={segOptionsWith(seg1)} />
+              </CompanyForm.Item>
+              <span style={{ flexShrink: 0 }}>-</span>
+              <CompanyForm.Item name="titleSeg2" noStyle>
+                <CompanySelect placeholder="第二段" allowClear style={{ width: 136 }} options={segOptionsWith(seg2)} />
+              </CompanyForm.Item>
+              <span style={{ flexShrink: 0 }}>-</span>
+              <CompanyForm.Item name="titleSeg3" noStyle>
+                <CompanySelect placeholder="第三段" allowClear style={{ width: 136 }} options={segOptionsWith(seg3)} />
+              </CompanyForm.Item>
+            </Space>
           </CompanyForm.Item>
           <CompanyForm.Item name="enabled" label="启用状态" valuePropName="checked" extra="停用后按免审规则处理">
             <CompanySwitch checkedChildren="启用" unCheckedChildren="停用" />

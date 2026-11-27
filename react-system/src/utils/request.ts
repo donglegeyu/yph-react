@@ -1,5 +1,6 @@
 import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import type { ApiResponse } from '@/types'
+import { removeCurrentAccount } from '@/utils/accounts'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -35,20 +36,38 @@ request.interceptors.request.use(
   (error) => Promise.reject(error),
 )
 
+/** 清理当前账号登录态并跳转登录页（会话过期统一出口，避免散落的误导性报错 toast） */
+function redirectToLogin() {
+  // 当前账号 token 已失效：从多账号快照列表移除（其余账号保留），再清登录态
+  removeCurrentAccount()
+  localStorage.removeItem('token')
+  localStorage.removeItem('token:expiresAt')
+  localStorage.removeItem('app:permissions')
+  // 带上当前路径，登录成功后原路返回；否则重登后固定落 /home，用户丢失原页面上下文。
+  // 已在登录页时不带（该页唯一请求登录接口已 skipAuthRedirect，理论不触发，防御死循环）
+  const currentPath = window.location.pathname + window.location.search
+  const redirect = currentPath.startsWith('/login') ? '' : `?redirect=${encodeURIComponent(currentPath)}`
+  window.location.href = `/login${redirect}`
+}
+
 // 响应拦截器
 request.interceptors.response.use(
   (response: AxiosResponse<ApiResponse>) => {
     const res = response.data
     if (res.code === 401 && !response.config.skipAuthRedirect) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('token:expiresAt')
-      localStorage.removeItem('app:permissions')
-      window.location.href = '/login'
+      redirectToLogin()
       return Promise.reject(new Error(res.message || '未授权'))
     }
     return response
   },
   (error) => {
+    // HTTP 401（approval-server 等独立服务直接返回 401 状态码，axios 走错误分支）：
+    // 与业务级 401 同样清理登录态并跳登录页，否则页面只会弹出各接口的兜底报错
+    if (error?.response?.status === 401 && !error.config?.skipAuthRedirect) {
+      redirectToLogin()
+      const data = error.response?.data as { message?: string } | undefined
+      return Promise.reject(new Error(data?.message || '登录已过期'))
+    }
     return Promise.reject(error)
   },
 )

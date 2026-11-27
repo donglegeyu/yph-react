@@ -54,7 +54,7 @@ public class AiChatController {
     private final PageDefinitionService pageDefinitionService;
     private final ObjectMapper objectMapper;
 
-    private static final String DEFAULT_SYSTEM_PROMPT = "你是逸品汇中台系统的 AI 智能助手，回答保持简洁、专业，使用中文。";
+    private static final String DEFAULT_SYSTEM_PROMPT = "你是壹品慧中台系统的 AI 智能助手，回答保持简洁、专业，使用中文。";
 
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(new ThreadFactoryImpl());
 

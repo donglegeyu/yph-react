@@ -40,8 +40,8 @@ public class AiModelConfigController {
 
     @GetMapping
     public Result<PageResult<AiModelConfig>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String configName,
             @RequestParam(required = false) Integer status) {
         LambdaQueryWrapper<AiModelConfig> query = new LambdaQueryWrapper<>();
@@ -53,7 +53,7 @@ public class AiModelConfigController {
         }
         query.orderByDesc(AiModelConfig::getIsDefault)
                 .orderByDesc(AiModelConfig::getUpdateTime);
-        Page<AiModelConfig> page = aiModelConfigService.page(new Page<>(current, size), query);
+        Page<AiModelConfig> page = aiModelConfigService.page(new Page<>(pageNum, pageSize), query);
         List<AiModelConfig> records = page.getRecords().stream().map(this::mask).toList();
         long total = aiModelConfigService.count(query);
         return Result.success(PageResult.of(records, total, page.getCurrent(), page.getSize()));

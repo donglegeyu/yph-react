@@ -33,8 +33,8 @@ public class InstanceController {
     @GetMapping("/mine")
     @RequirePerm("approval:mine:view")
     public ApiResult<PageData<InstanceVO>> mine(
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String processName,
             @RequestParam(required = false) String title,
@@ -44,14 +44,14 @@ public class InstanceController {
             @RequestParam(required = false) String endTimeFrom,
             @RequestParam(required = false) String endTimeTo) {
         return ApiResult.ok(approvalService.mine(UserContext.require(), status, processName, title, businessNo,
-                startTimeFrom, startTimeTo, endTimeFrom, endTimeTo, current, size));
+                startTimeFrom, startTimeTo, endTimeFrom, endTimeTo, pageNum, pageSize));
     }
 
     @GetMapping("/done")
     @RequirePerm("approval:done:view")
     public ApiResult<PageData<DoneTaskVO>> done(
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String processName,
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String myAction,
@@ -59,7 +59,7 @@ public class InstanceController {
             @RequestParam(required = false) String handleTimeFrom,
             @RequestParam(required = false) String handleTimeTo) {
         return ApiResult.ok(approvalService.done(UserContext.require(), processName, title, myAction,
-                comment, handleTimeFrom, handleTimeTo, current, size));
+                comment, handleTimeFrom, handleTimeTo, pageNum, pageSize));
     }
 
     @PostMapping

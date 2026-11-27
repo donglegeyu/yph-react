@@ -13,6 +13,7 @@ import {
   CompanyTag,
   CompanyTree,
   PageTitle,
+  SvgIcon,
 } from '@donglegeyu/company-ui'
 import { API_ENDPOINTS } from '@/constants/api'
 import DbRelationGraph from './DbRelationGraph'
@@ -447,18 +448,6 @@ export default function BackendDataManagement() {
     <div className="backend-data-management">
       <PageTitle
         title="后端数据管理"
-        titleExtra={
-          summary ? (
-            <span className="db-meta-summary">
-              <span>数据表 <b>{summary.tableCount}</b></span>
-              <span>字段 <b>{summary.columnCount}</b></span>
-              <span>注释完整度 <b>{summary.commentRate}%</b></span>
-              <span>外键 <b>{summary.foreignKeyCount}</b></span>
-              <span>推断关系 <b>{summary.inferredRelationCount}</b></span>
-              <span>人工关系 <b>{summary.manualRelationCount}</b></span>
-            </span>
-          ) : null
-        }
         actions={
           <CompanySegmented
             size="small"
@@ -471,6 +460,25 @@ export default function BackendDataManagement() {
           />
         }
       />
+
+      {/* 统计卡片区：对齐 StatisticsListPage 的 slp-statistics 视觉（白卡上标题下数值） */}
+      {summary ? (
+        <div className="db-meta-statistics">
+          {[
+            { key: 'tables', title: '数据表', value: summary.tableCount },
+            { key: 'columns', title: '字段', value: summary.columnCount },
+            { key: 'commentRate', title: '注释完整度', value: `${summary.commentRate}%` },
+            { key: 'fk', title: '外键', value: summary.foreignKeyCount },
+            { key: 'inferred', title: '推断关系', value: summary.inferredRelationCount },
+            { key: 'manual', title: '人工关系', value: summary.manualRelationCount },
+          ].map((item) => (
+            <div key={item.key} className="db-meta-statistic-card">
+              <div className="db-meta-statistic-title">{item.title}</div>
+              <div className="db-meta-statistic-value">{item.value}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {viewMode === 'graph' ? (
         <section className="db-meta-content db-meta-graph-panel">
@@ -519,6 +527,7 @@ export default function BackendDataManagement() {
               placeholder="搜索表名或注释"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
+              suffix={<SvgIcon href="search" size={16} style={{ color: 'var(--color-text-tertiary)' }} />}
             />
             <label className="db-meta-hidden-switch">
               <span>显示内部表</span>

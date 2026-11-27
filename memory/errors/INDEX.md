@@ -23,3 +23,5 @@
 | Flyway 建表双主键 1068 | 内联 `id ... PRIMARY KEY` 与表级 `PRIMARY KEY (id)` 不能同时存在；修复=改脚本+删 success=0 记录+重建镜像 | [flyway-dual-primary-key.md](./flyway-dual-primary-key.md) |
 | 新建 Mapper 漏 @Mapper | 启动类已加 @MapperScan 全局扫描（2026-11-19），新建 Mapper 无需再标 @Mapper；历史坑参考 | [mapper-missing-annotation.md](./mapper-missing-annotation.md) |
 | SQL 三值逻辑 NOT 坑 | `NOT (col = x)` 对 NULL 行求值 UNKNOWN，会误杀未归属数据；必须写 `col IS NULL OR col != x` 空值安全否定 | [sql-null-logic-not-trap.md](./sql-null-logic-not-trap.md) |
+| 审批角色节点孤儿任务 | Flowable IDM 关闭后 ROLE_* 节点任务无 assignee/候选人，todo 不可见；API 驱动需 `perms:["*"]` JWT 以指定审批人身份通过 | [approval-role-node-orphan-task.md](./approval-role-node-orphan-task.md) |
+| grep node_modules 被 .gitignore 过滤 | 判断组件库是否封装组件时 Grep node_modules 返回空误判「未封装」误用 antd 原生；先查 skill 组件清单，查包用 Read 读 types 入口 d.ts | [grep-node-modules-ignored-by-gitignore.md](./grep-node-modules-ignored-by-gitignore.md) |

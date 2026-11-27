@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS sys_dept (
 
 -- 初始化部门树：总公司 → 研发部/销售部/财务部
 INSERT INTO sys_dept (id, parent_id, ancestors, dept_name, dept_code, sort_order, status) VALUES
-(1, 0, '0', '逸品汇总公司', 'yph_hq', 0, 1),
+(1, 0, '0', '壹品慧总公司', 'yph_hq', 0, 1),
 (2, 1, '0,1', '研发部', 'yph_rd', 1, 1),
 (3, 1, '0,1', '销售部', 'yph_sales', 2, 1),
 (4, 1, '0,1', '财务部', 'yph_finance', 3, 1),

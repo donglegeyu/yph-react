@@ -29,9 +29,13 @@ const DomainManagement = lazy(() => import('@/pages/common/DomainManagement'))
 const UserManagement = lazy(() => import('@/pages/common/UserManagement'))
 const ModelManagement = lazy(() => import('@/pages/common/ModelManagement'))
 const UserDetail = lazy(() => import('@/pages/common/UserDetail'))
-const DepartmentManagement = lazy(() => import('@/pages/common/DepartmentManagement'))
+const OrganizationManagement = lazy(() =>
+  import('@/pages/common/OrganizationManagement').then((m) => ({ default: m.OrganizationManagement })),
+)
 const RoleManagement = lazy(() => import('@/pages/common/RoleManagement'))
-const PermissionQuery = lazy(() => import('@/pages/common/PermissionQuery'))
+const PermissionQuery = lazy(() =>
+  import('@/pages/common/PermissionQuery').then((m) => ({ default: m.PermissionQuery })),
+)
 const JiuHaoHang = lazy(() => import('@/pages/common/JiuHaoHang'))
 const ConstructionList = lazy(() => import('@/pages/common/ConstructionList'))
 const CraftsmanQuery = lazy(() => import('@/pages/common/CraftsmanQuery'))
@@ -68,6 +72,8 @@ const AdvancePayment = lazy(() => import('@/pages/purchase/AdvancePayment'))
 const ShopStatement = lazy(() => import('@/pages/purchase/ShopStatement'))
 const CostDeductionConfig = lazy(() => import('@/pages/purchase/CostDeductionConfig'))
 const CostDeductionAdjust = lazy(() => import('@/pages/purchase/CostDeductionAdjust'))
+const RegularPurchaseList = lazy(() => import('@/pages/purchase/RegularPurchaseList'))
+const RegularPurchaseCreate = lazy(() => import('@/pages/purchase/RegularPurchaseCreate'))
 const SecurityCheckQuery = lazy(() => import('@/pages/common/SecurityCheckQuery'))
 const SecurityCheckDetail = lazy(() => import('@/pages/common/SecurityCheckDetail'))
 const SkillManagement = lazy(() => import('@/pages/common/SkillManagement'))
@@ -93,10 +99,17 @@ const ApprovalProcessAdmin = lazy(() => import('@/pages/approval/ApprovalProcess
 const ProcessDesigner = lazy(() => import('@/pages/approval/designer/ProcessDesigner').then((m) => ({ default: m.ProcessDesigner })))
 const BusinessBindingAdmin = lazy(() => import('@/pages/approval/BusinessBindingAdmin'))
 const ApprovalStats = lazy(() => import('@/pages/approval/ApprovalStats'))
+const ApprovalInstanceDetail = lazy(() =>
+  import('@/pages/approval/ApprovalInstanceDetail').then((m) => ({ default: m.ApprovalInstanceDetail })),
+)
 const SalesDashboard = lazy(() => import('@/pages/home/SalesDashboard'))
 const StockInDetail = lazy(() => import('@/pages/purchase/StockInDetail'))
-const MessageCenter = lazy(() => import('@/pages/common/MessageCenter'))
-const NotifyTemplateManagement = lazy(() => import('@/pages/common/NotifyTemplateManagement'))
+const MessageCenter = lazy(() =>
+  import('@/pages/common/MessageCenter').then((m) => ({ default: m.MessageCenter })),
+)
+const NotifyTemplateManagement = lazy(() =>
+  import('@/pages/common/NotifyTemplateManagement').then((m) => ({ default: m.NotifyTemplateManagement })),
+)
 
 const routes: RouteObject[] = [
   {
@@ -139,7 +152,7 @@ const routes: RouteObject[] = [
       { path: 'domain-manage', element: <DomainManagement /> },
       { path: 'user-management', element: <UserManagement /> },
       { path: 'user-management/:id', element: <UserDetail /> },
-      { path: 'department-management', element: <DepartmentManagement /> },
+      { path: 'organization-management', element: <OrganizationManagement /> },
       { path: 'role-management', element: <RoleManagement /> },
       { path: 'permission-query', element: <PermissionQuery /> },
       { path: 'db-meta', element: <BackendDataManagement /> },
@@ -147,6 +160,9 @@ const routes: RouteObject[] = [
       { path: 'purchase-demand/create', element: <PurchaseDemandCreate /> },
       { path: 'purchase-demand/:id', element: <PurchaseDemandDetail /> },
       { path: 'purchase-demand', element: <PurchaseDemandList /> },
+      // 招采中心 > 采购申请 > 常规采购（create 在前避免被 :id 吞掉）
+      { path: 'purchase-apply/regular/create', element: <RegularPurchaseCreate /> },
+      { path: 'purchase-apply/regular', element: <RegularPurchaseList /> },
       { path: 'purchase-order/create', element: <PurchaseOrderCreate /> },
       { path: 'purchase-order/:id', element: <PurchaseOrderDetail /> },
       { path: 'purchase-min-order', element: <PurchaseMinOrder /> },
@@ -196,8 +212,11 @@ const routes: RouteObject[] = [
       { path: 'approval/start', element: <ApprovalStart /> },
       { path: 'approval/admin/process', element: <ApprovalProcessAdmin /> },
       { path: 'approval/admin/process/design/:id', element: <ProcessDesigner /> },
+      // 查看态流程设计器：复用同一组件，/view/ 路径进入只读模式
+      { path: 'approval/admin/process/view/:id', element: <ProcessDesigner /> },
       { path: 'approval/admin/business-binding', element: <BusinessBindingAdmin /> },
       { path: 'approval/admin/stats', element: <ApprovalStats /> },
+      { path: 'approval/instance-detail/:instanceId', element: <ApprovalInstanceDetail /> },
       { path: 'message-center', element: <MessageCenter /> },
       { path: 'notify-template', element: <NotifyTemplateManagement /> },
       { path: '*', element: <BuildingView /> },

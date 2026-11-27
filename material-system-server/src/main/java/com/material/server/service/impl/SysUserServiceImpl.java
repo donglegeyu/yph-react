@@ -60,10 +60,25 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             query.eq(SysUser::getStatus, status);
         }
         if (deptId != null) {
-            query.eq(SysUser::getDeptId, deptId);
+            // 子树查询：选中节点本身 + ancestors 路径匹配的后代（公司/本部节点无直挂用户，需查子树）
+            SysDept node = sysDeptMapper.selectById(deptId);
+            if (node != null) {
+                String path = node.getAncestors() + "," + node.getId();
+                List<Long> deptIds = new ArrayList<>();
+                deptIds.add(deptId);
+                LambdaQueryWrapper<SysDept> subQuery = new LambdaQueryWrapper<>();
+                subQuery.and(w -> w.eq(SysDept::getAncestors, path)
+                        .or().likeRight(SysDept::getAncestors, path + ","));
+                sysDeptMapper.selectList(subQuery).forEach(d -> deptIds.add(d.getId()));
+                query.in(SysUser::getDeptId, deptIds);
+            } else {
+                query.eq(SysUser::getDeptId, deptId);
+            }
         }
         query.orderByDesc(SysUser::getCreateTime);
         IPage<SysUser> userPage = this.baseMapper.selectPage(page, query);
+        // MP selectPage 的 total 在本环境不可靠，手动 count（项目惯例，见 CLAUDE.md Controller 模式）
+        userPage.setTotal(this.count(query));
 
         List<SysUser> users = userPage.getRecords();
         IPage<SysUserVO> voPage = userPage.convert(user -> {
@@ -210,6 +225,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional
     public SysUser create(SysUser user, List<Long> roleIds) {
+        validateDeptIsDepartment(user.getDeptId());
         if (user.getPassword() == null || user.getPassword().isEmpty()) {
             user.setPassword("123123");
         }
@@ -223,6 +239,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional
     public void update(Long id, SysUser user, List<Long> roleIds) {
+        validateDeptIsDepartment(user.getDeptId());
         user.setId(id);
         // 密码为空则不更新密码
         if (user.getPassword() != null && user.getPassword().isEmpty()) {
@@ -234,6 +251,20 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         updateById(user);
         replaceUserRoles(id, roleIds);
+    }
+
+    /** 成员只能挂部门节点（公司节点下须先建部门，如「公司本级」） */
+    private void validateDeptIsDepartment(Long deptId) {
+        if (deptId == null) {
+            return;
+        }
+        SysDept dept = sysDeptMapper.selectById(deptId);
+        if (dept == null) {
+            throw new IllegalArgumentException("所属部门不存在");
+        }
+        if (!"DEPARTMENT".equals(dept.getNodeType())) {
+            throw new IllegalArgumentException("成员只能挂在部门下，请选择该公司下的部门（如「公司本级」）");
+        }
     }
 
     private void replaceUserRoles(Long userId, List<Long> roleIds) {

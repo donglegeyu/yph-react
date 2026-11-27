@@ -18,7 +18,7 @@ import {
   type ProcessDefItem,
   type ProcessDesignItem,
 } from './api'
-import ProcessDefDetailDrawer from './ProcessDefDetailDrawer'
+import { ProcessDefDetailDrawer } from './ProcessDefDetailDrawer'
 
 /** 业务视角列：隐藏引擎概念（流程标识/部署 ID），只留业务字段 */
 const fields: FieldDefinition[] = [
@@ -35,6 +35,7 @@ const fields: FieldDefinition[] = [
       { label: '已停用', value: 'true' },
     ],
   },
+  { key: 'steps', label: '步骤', type: 'item', width: 90, hideInFilter: true },
   { key: 'deployTime', label: '发布时间', type: 'daterange', width: 180 },
   { key: 'action', label: '操作', type: 'item', width: 220, fixed: 'right', hideInFilter: true },
 ]
@@ -44,6 +45,7 @@ const defaultColumnFields: ColumnField[] = [
   { key: 'name', label: '流程名称', visible: true },
   { key: 'version', label: '版本', visible: true, width: 90 },
   { key: 'suspended', label: '状态', visible: true, width: 100 },
+  { key: 'steps', label: '步骤', visible: true, width: 90 },
   { key: 'deployTime', label: '发布时间', visible: true, width: 180 },
 ]
 
@@ -54,6 +56,7 @@ function renderDash(value: unknown) {
 export default function ApprovalProcessAdmin() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
+  const [columnFields, setColumnFields] = useState<ColumnField[]>(defaultColumnFields)
   const [records, setRecords] = useState<ProcessDefItem[]>([])
   const [designs, setDesigns] = useState<ProcessDesignItem[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
@@ -96,9 +99,15 @@ export default function ApprovalProcessAdmin() {
     }
   }, [filters, refreshKey])
 
-  /** processKey → 设计草稿，用于行级「设计」按钮显隐 */
+  /** processKey → 设计草稿，用于行级「设计」按钮显隐与步骤列取数 */
   const designByKey = useMemo(
     () => new Map(designs.map((design) => [design.processKey, design])),
+    [designs],
+  )
+
+  /** 步骤列：定义列表（Flowable）无 steps，从对应设计草稿取 */
+  const stepsByKey = useMemo(
+    () => new Map(designs.map((design) => [design.processKey, design.steps])),
     [designs],
   )
 
@@ -145,6 +154,8 @@ export default function ApprovalProcessAdmin() {
       <SmartListTemplate
         title="流程定义"
         fields={fields}
+        columnFields={columnFields}
+        onColumnSettingsChange={setColumnFields}
         defaultColumnFields={defaultColumnFields}
         dataSource={records as unknown as Record<string, unknown>[]}
         loading={loading}
@@ -165,7 +176,7 @@ export default function ApprovalProcessAdmin() {
           setFilters({})
         }}
         onRefresh={() => reload()}
-        titleRightActions={
+        toolbarActions={
           <CompanyButton type="primary" onClick={() => navigate('/approval/admin/process/design/new')}>
             新建流程
           </CompanyButton>
@@ -180,6 +191,9 @@ export default function ApprovalProcessAdmin() {
               <CompanyTag color="success">已启用</CompanyTag>
             )
           }
+          if (column.key === 'steps') {
+            return renderDash(stepsByKey.get((record as unknown as ProcessDefItem).key) ?? null)
+          }
           if (column.key === 'deployTime') return <>{fmtTime(record.deployTime as string)}</>
           if (column.key === 'action') {
             const item = record as unknown as ProcessDefItem
@@ -191,7 +205,8 @@ export default function ApprovalProcessAdmin() {
                   {
                     key: 'detail',
                     label: '详情',
-                    onClick: () => setDetailRecord(item),
+                    // 有设计草稿 → 查看态设计器整页（与编辑样式一致，含分支）；无草稿历史流程 → 抽屉兜底
+                    onClick: () => (draft ? navigate(`/approval/admin/process/view/${draft.id}`) : setDetailRecord(item)),
                   },
                   // 无草稿的行不提供编辑：设计器是唯一创建/编辑入口，历史遗留流程直接删除
                   ...(draft

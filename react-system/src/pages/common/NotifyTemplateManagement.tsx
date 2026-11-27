@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Form, Input, Radio, Select } from 'antd'
+import { theme } from 'antd'
 import {
   ActionCell,
   CompanyButton,
-  CompanyDrawer,
+  CompanyForm,
+  CompanyInput,
   CompanyMessage,
+  CompanyRadio,
+  CompanySelect,
+  CompanySpace,
   CompanyTag,
+  DrawerDetailTemplate,
+  DrawerFormTemplate,
   SmartListTemplate,
   type ColumnField,
   type FieldDefinition,
@@ -47,39 +53,53 @@ interface TemplateFormValues {
   remark?: string
 }
 
-const typeMap: Record<number, string> = { 1: '通知', 2: '公告' }
+/** 与后端 V36 迁移对齐：1=系统通知 2=审批通知（预留） */
+const typeMap: Record<number, string> = { 1: '系统通知', 2: '审批通知' }
+
+const TYPE_OPTIONS = [
+  { label: '系统通知', value: 1 },
+  { label: '审批通知', value: 2 },
+]
+
+const STATUS_OPTIONS = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 },
+]
 
 const fields: FieldDefinition[] = [
   { key: 'code', label: '模板编码', type: 'input', width: 160 },
   { key: 'name', label: '模板名称', type: 'input', width: 160 },
-  { key: 'type', label: '类型', type: 'select', width: 100, options: [
+  { key: 'type', label: '类型', type: 'select', width: 110, options: [
     { label: '全部', value: '' },
-    { label: '通知', value: 1 },
-    { label: '公告', value: 2 },
+    ...TYPE_OPTIONS,
   ]},
   { key: 'status', label: '状态', type: 'select', width: 100, options: [
     { label: '全部', value: '' },
-    { label: '启用', value: 1 },
-    { label: '停用', value: 0 },
+    ...STATUS_OPTIONS,
   ]},
   { key: 'content', label: '模板内容', type: 'item', hideInFilter: true },
-  { key: 'createTime', label: '创建时间', type: 'item', width: 170, hideInFilter: true },
-  { key: 'action', label: '操作', type: 'item', width: 200, fixed: 'right' },
+  { key: 'createTime', label: '创建时间', type: 'item', width: 180, hideInFilter: true },
+  { key: 'action', label: '操作', type: 'item', width: 164, fixed: 'right' },
 ]
 
 const defaultColumnFields: ColumnField[] = [
-  { key: 'code', label: '模板编码', visible: true, width: 180 },
   { key: 'name', label: '模板名称', visible: true, width: 160 },
-  { key: 'type', label: '类型', visible: true, width: 90 },
-  { key: 'content', label: '模板内容', visible: true },
+  { key: 'code', label: '模板编码', visible: true, width: 180 },
+  { key: 'type', label: '类型', visible: true, width: 100 },
+  { key: 'content', label: '模板内容', visible: true, width: 320 },
   { key: 'status', label: '状态', visible: true, width: 90 },
-  { key: 'createTime', label: '创建时间', visible: true, width: 170 },
+  { key: 'createTime', label: '创建时间', visible: true, width: 180 },
 ]
 
-export default function NotifyTemplateManagement() {
-  const menuTitle = useMenuTitle()
+/** 拆分模板内容：{param} 占位符单独切段，供列表淡化展示 */
+const splitContentParts = (content: string): string[] => content.split(/(\{[a-zA-Z0-9_]+\})/g)
+const PLACEHOLDER_RE = /^\{[a-zA-Z0-9_]+\}$/
 
-  /** 手写分页状态（不走 useListData：其翻页读闭包旧值，且原生 fetch 不带 token） */
+export function NotifyTemplateManagement() {
+  const menuTitle = useMenuTitle()
+  const { token } = theme.useToken()
+
+  /** 受控分页状态（SmartListTemplate 为受控数据模式，fetchData 仅 StatisticsListPage 提供） */
   const [loading, setLoading] = useState(true)
   const [dataSource, setDataSource] = useState<NotifyTemplateRecord[]>([])
   const [total, setTotal] = useState(0)
@@ -97,17 +117,18 @@ export default function NotifyTemplateManagement() {
     let ignore = false
     async function run() {
       try {
-        const params: Record<string, unknown> = { current, size, ...filterParams }
+        const params: Record<string, unknown> = { pageNum: current, pageSize: size, ...filterParams }
         Object.keys(params).forEach((k) => {
           if (params[k] === '' || params[k] == null) delete params[k]
         })
-        const res = await get<{ records: NotifyTemplateRecord[]; total: number }>(
+        // 后端 PageResponse 契约（list/pageNum/pageSize），在此边界如实映射
+        const res = await get<{ list: NotifyTemplateRecord[]; total: number }>(
           API_ENDPOINTS.NOTIFY_TEMPLATES,
           params,
         )
         if (ignore) return
         if (res.code === 200 && res.data) {
-          setDataSource(res.data.records || [])
+          setDataSource(res.data.list || [])
           setTotal(res.data.total || 0)
         } else {
           CompanyMessage.error(res.message || '模板列表加载失败')
@@ -127,7 +148,10 @@ export default function NotifyTemplateManagement() {
   const [formVisible, setFormVisible] = useState(false)
   const [formLoading, setFormLoading] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
-  const [form] = Form.useForm<TemplateFormValues>()
+  const [form] = CompanyForm.useForm<TemplateFormValues>()
+
+  // 详情抽屉
+  const [detailRecord, setDetailRecord] = useState<NotifyTemplateRecord | null>(null)
 
   // 发送抽屉
   const [sendVisible, setSendVisible] = useState(false)
@@ -229,14 +253,15 @@ export default function NotifyTemplateManagement() {
     setSendParams('')
     try {
       const [tplRes, userRes] = await Promise.all([
-        get<{ records: NotifyTemplateRecord[] }>(API_ENDPOINTS.NOTIFY_TEMPLATES, { current: 1, size: 100, status: 1 }),
-        get<{ records: SysUserOption[] }>(API_ENDPOINTS.SYS_USERS, { current: 1, size: 200 }),
+        get<{ list: NotifyTemplateRecord[] }>(API_ENDPOINTS.NOTIFY_TEMPLATES, { pageNum: 1, pageSize: 100, status: 1 }),
+        // sys/users 接口返回 Result<PageResult<SysUserVO>>，data 为 PageResult（list/pageNum/pageSize）
+        get<{ list: SysUserOption[] }>(API_ENDPOINTS.SYS_USERS, { pageNum: 1, pageSize: 200 }),
       ])
       if (tplRes.code === 200) {
-        setTemplateOptions((tplRes.data?.records || []).map((t) => ({ id: t.id, code: t.code, name: t.name })))
+        setTemplateOptions((tplRes.data?.list || []).map((t) => ({ id: t.id, code: t.code, name: t.name })))
       }
       if (userRes.code === 200) {
-        setUserOptions(userRes.data?.records || [])
+        setUserOptions(userRes.data?.list || [])
       }
     } catch {
       CompanyMessage.error('加载数据失败')
@@ -286,7 +311,7 @@ export default function NotifyTemplateManagement() {
       const tpl = record as unknown as NotifyTemplateRecord
 
       if (column.key === 'type') {
-        return <CompanyTag color="processing">{typeMap[tpl.type] || '未知'}</CompanyTag>
+        return <span>{typeMap[tpl.type] || '未知'}</span>
       }
 
       if (column.key === 'status') {
@@ -298,7 +323,21 @@ export default function NotifyTemplateManagement() {
       }
 
       if (column.key === 'content') {
-        return <span>{tpl.content || '-'}</span>
+        // 占位符 {param} 淡化展示，正文正常色
+        const parts = splitContentParts(tpl.content || '-')
+        return (
+          <span>
+            {parts.map((part, i) =>
+              PLACEHOLDER_RE.test(part) ? (
+                <span key={i} style={{ color: token.colorTextQuaternary }}>
+                  {part}
+                </span>
+              ) : (
+                <span key={i}>{part}</span>
+              ),
+            )}
+          </span>
+        )
       }
 
       if (column.key === 'createTime') {
@@ -307,6 +346,7 @@ export default function NotifyTemplateManagement() {
 
       if (column.key === 'action') {
         const buttons = [
+          { key: 'detail', label: '详情', onClick: () => setDetailRecord(tpl) },
           { key: 'edit', label: '编辑', onClick: () => openEdit(tpl) },
           {
             key: 'toggle',
@@ -326,16 +366,17 @@ export default function NotifyTemplateManagement() {
 
       return null
     },
-    [openEdit, handleToggleStatus, handleDelete],
+    [openEdit, handleToggleStatus, handleDelete, token],
   )
 
+  // 主按钮在前，次按钮在后；多按钮用 CompanySpace 包裹
   const toolbarActions = (
-    <>
-      <CompanyButton onClick={openSend}>发送消息</CompanyButton>
+    <CompanySpace size={8}>
       <CompanyButton type="primary" onClick={openCreate}>
         新增模板
       </CompanyButton>
-    </>
+      <CompanyButton onClick={openSend}>发送消息</CompanyButton>
+    </CompanySpace>
   )
 
   return (
@@ -368,86 +409,69 @@ export default function NotifyTemplateManagement() {
         bodyCell={bodyCell}
       />
 
-      <CompanyDrawer
+      <DrawerFormTemplate
         title={editingId === null ? '新增模板' : '编辑模板'}
         open={formVisible}
         onClose={() => setFormVisible(false)}
-        size={480}
+        width={480}
+        submitLoading={formLoading}
+        onSubmit={handleFormSubmit}
         destroyOnHidden
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <CompanyButton onClick={() => setFormVisible(false)}>取消</CompanyButton>
-            <CompanyButton type="primary" loading={formLoading} onClick={handleFormSubmit}>
-              确定
-            </CompanyButton>
-          </div>
-        }
       >
-        <Form form={form} layout="vertical">
-          <Form.Item
+        <CompanyForm form={form} layout="vertical">
+          <CompanyForm.Item
             name="code"
             label="模板编码"
             rules={[{ required: true, message: '请输入' }]}
             extra="全局唯一，如 order_shipped"
           >
-            <Input placeholder="请输入" maxLength={64} />
-          </Form.Item>
-          <Form.Item name="name" label="模板名称" rules={[{ required: true, message: '请输入' }]}>
-            <Input placeholder="请输入" maxLength={100} />
-          </Form.Item>
-          <Form.Item name="type" label="类型">
-            <Radio.Group>
-              <Radio value={1}>通知</Radio>
-              <Radio value={2}>公告</Radio>
-            </Radio.Group>
-          </Form.Item>
-          <Form.Item
+            <CompanyInput placeholder="请输入" maxLength={64} />
+          </CompanyForm.Item>
+          <CompanyForm.Item name="name" label="模板名称" rules={[{ required: true, message: '请输入' }]}>
+            <CompanyInput placeholder="请输入" maxLength={100} />
+          </CompanyForm.Item>
+          <CompanyForm.Item name="type" label="类型">
+            <CompanyRadio.Group options={TYPE_OPTIONS} />
+          </CompanyForm.Item>
+          <CompanyForm.Item
             name="content"
             label="模板内容"
             rules={[{ required: true, message: '请输入' }]}
             extra="支持 {paramName} 占位符，发送时按参数渲染"
           >
-            <Input.TextArea rows={4} maxLength={500} placeholder="如：您的订单 {orderNo} 已发货" />
-          </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Radio.Group>
-              <Radio value={1}>启用</Radio>
-              <Radio value={0}>停用</Radio>
-            </Radio.Group>
-          </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} maxLength={200} placeholder="模板说明" />
-          </Form.Item>
-        </Form>
-      </CompanyDrawer>
+            <CompanyInput.TextArea rows={4} maxLength={500} placeholder="如：您的订单 {orderNo} 已发货" />
+          </CompanyForm.Item>
+          <CompanyForm.Item name="status" label="状态">
+            <CompanyRadio.Group options={STATUS_OPTIONS} />
+          </CompanyForm.Item>
+          <CompanyForm.Item name="remark" label="备注">
+            <CompanyInput.TextArea rows={2} maxLength={200} placeholder="模板说明" />
+          </CompanyForm.Item>
+        </CompanyForm>
+      </DrawerFormTemplate>
 
-      <CompanyDrawer
+      <DrawerFormTemplate
         title="发送消息"
         open={sendVisible}
         onClose={() => setSendVisible(false)}
-        size={480}
+        width={480}
+        submitLoading={sendLoading}
+        onSubmit={handleSend}
+        submitText="发送"
         destroyOnHidden
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <CompanyButton onClick={() => setSendVisible(false)}>取消</CompanyButton>
-            <CompanyButton type="primary" loading={sendLoading} onClick={handleSend}>
-              发送
-            </CompanyButton>
-          </div>
-        }
       >
-        <Form layout="vertical">
-          <Form.Item label="消息模板" required>
-            <Select
+        <CompanyForm layout="vertical">
+          <CompanyForm.Item label="消息模板" required>
+            <CompanySelect
               placeholder="请选择"
               style={{ width: '100%' }}
               value={sendTemplateCode}
               onChange={setSendTemplateCode}
               options={templateOptions.map((t) => ({ label: `${t.name}（${t.code}）`, value: t.code }))}
             />
-          </Form.Item>
-          <Form.Item label="接收用户" required extra="可多选，仅站内信">
-            <Select
+          </CompanyForm.Item>
+          <CompanyForm.Item label="接收用户" required extra="可多选，仅站内信">
+            <CompanySelect
               mode="multiple"
               placeholder="请选择"
               style={{ width: '100%' }}
@@ -460,18 +484,69 @@ export default function NotifyTemplateManagement() {
               optionFilterProp="label"
               showSearch
             />
-          </Form.Item>
-          <Form.Item label="模板参数（JSON）" extra="对应模板中的 {paramName} 占位符，如 {&quot;content&quot;:&quot;十一放假通知&quot;}">
-            <Input.TextArea
+          </CompanyForm.Item>
+          <CompanyForm.Item label="模板参数（JSON）" extra="对应模板中的 {paramName} 占位符，如 {&quot;content&quot;:&quot;十一放假通知&quot;}">
+            <CompanyInput.TextArea
               rows={3}
               value={sendParams}
               onChange={(e) => setSendParams(e.target.value)}
               placeholder='{"content":"十一放假通知"}'
               maxLength={500}
             />
-          </Form.Item>
-        </Form>
-      </CompanyDrawer>
+          </CompanyForm.Item>
+        </CompanyForm>
+      </DrawerFormTemplate>
+
+      <DrawerDetailTemplate
+        title="模板详情"
+        open={detailRecord !== null}
+        onClose={() => setDetailRecord(null)}
+        name={detailRecord?.name}
+        tags={
+          detailRecord ? (
+            <CompanyTag color={detailRecord.status === 1 ? 'success' : 'default'}>
+              {detailRecord.status === 1 ? '启用' : '停用'}
+            </CompanyTag>
+          ) : undefined
+        }
+        fields={
+          detailRecord
+            ? [
+                { label: '模板编码', value: detailRecord.code },
+                { label: '类型', value: typeMap[detailRecord.type] || '未知' },
+                {
+                  label: '创建时间',
+                  value: detailRecord.createTime
+                    ? String(detailRecord.createTime).replace('T', ' ').slice(0, 19)
+                    : '-',
+                },
+              ]
+            : undefined
+        }
+      >
+        {detailRecord && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, fontSize: 14 }}>
+            <div>
+              <div style={{ color: token.colorTextSecondary, marginBottom: 4 }}>模板内容</div>
+              <div style={{ lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                {splitContentParts(detailRecord.content || '-').map((part, i) =>
+                  PLACEHOLDER_RE.test(part) ? (
+                    <span key={i} style={{ color: token.colorTextQuaternary }}>{part}</span>
+                  ) : (
+                    <span key={i}>{part}</span>
+                  ),
+                )}
+              </div>
+            </div>
+            <div>
+              <div style={{ color: token.colorTextSecondary, marginBottom: 4 }}>备注</div>
+              <div style={{ lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                {detailRecord.remark || '-'}
+              </div>
+            </div>
+          </div>
+        )}
+      </DrawerDetailTemplate>
     </>
   )
 }

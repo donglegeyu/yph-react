@@ -32,16 +32,16 @@ const coursewareTypeMap: Record<string, string> = {
 
 // 课件状态配置
 const coursewareStatusMap: Record<string, { text: string; color: string }> = {
-  published: { text: '已上线', color: 'status-approved' },
-  draft: { text: '草稿', color: 'status-pending' },
+  published: { text: '已上线', color: 'success' },
+  draft: { text: '草稿', color: 'warning' },
 }
 
 // 审批状态配置
 const approvalStatusMap: Record<string, { text: string; color: string }> = {
-  approved: { text: '审批通过', color: 'status-approved' },
-  pending_submit: { text: '未提交', color: 'status-default' },
-  reviewing: { text: '审批中', color: 'status-processing' },
-  rejected: { text: '审批拒绝', color: 'status-rejected' },
+  approved: { text: '审批通过', color: 'success' },
+  pending_submit: { text: '未提交', color: 'default' },
+  reviewing: { text: '审批中', color: 'processing' },
+  rejected: { text: '审批拒绝', color: 'error' },
 }
 
 const fields: FieldDefinition[] = [
@@ -185,20 +185,14 @@ export default function CoursewareManage() {
       // 课件状态（Tag）
       if (column.key === 'coursewareStatus') {
         const status = coursewareStatusMap[r.coursewareStatus as string]
-        return status ? <Tag color={status.color === 'status-approved' ? 'success' : status.color === 'status-pending' ? 'warning' : 'default'}>{status.text}</Tag> : <span>-</span>
+        return status ? <Tag color={status.color}>{status.text}</Tag> : <span>-</span>
       }
 
       // 审批状态（Tag）
       if (column.key === 'approvalStatus') {
         const status = approvalStatusMap[r.approvalStatus as string]
         if (!status) return <span>-</span>
-        const colorMap: Record<string, string> = {
-          'status-approved': 'success',
-          'status-default': 'default',
-          'status-processing': 'processing',
-          'status-rejected': 'error',
-        }
-        return <Tag color={colorMap[status.color] || 'default'}>{status.text}</Tag>
+        return <Tag color={status.color}>{status.text}</Tag>
       }
 
       // 操作列

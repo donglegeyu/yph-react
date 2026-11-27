@@ -1,97 +1,153 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { theme } from 'antd'
-import {
-  CompanyForm,
-  CompanyInput,
-  CompanyInputNumber,
-  CompanyMessage,
-  CompanySelect,
-  FormPageTemplate,
-  SectionTitle,
-} from '@donglegeyu/company-ui'
 import { useNavigate } from 'react-router-dom'
-import { startInstance, toUserOptions } from './api'
-import { useSysUsers } from './useSysUsers'
-
-interface FormValues {
-  title: string
-  reason?: string
-  amount?: number
-  ccUserIds?: number[]
-}
+import {
+  CompanyCard,
+  CompanyEmpty,
+  CompanyMessage,
+  CompanySpin,
+  CompanyTag,
+  PageTitle,
+  PageTitleActions,
+} from '@donglegeyu/company-ui'
+import { fetchStartEntries, type StartEntryItem } from './api'
+import { useAppStore } from '@/store/app'
+import type { NavMenu } from '@/types'
+import './ApprovalStart.scss'
 
 export default function ApprovalStart() {
-  const [form] = CompanyForm.useForm<FormValues>()
-  const [submitting, setSubmitting] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [entries, setEntries] = useState<StartEntryItem[]>([])
   const navigate = useNavigate()
   const { token } = theme.useToken()
-  const { users, loading: usersLoading } = useSysUsers()
+  const allMenus = useAppStore((s) => s.allMenus)
 
-  const onFinish = async (values: FormValues) => {
-    setSubmitting(true)
-    try {
-      const res = await startInstance(values)
-      if (res.code === 200 && res.data) {
-        CompanyMessage.success(`已提交，单号 ${res.data.businessNo}`)
-        form.resetFields()
-        navigate('/approval/mine')
-      } else {
-        CompanyMessage.error(res.message || '提交失败')
+  // entry_path → 完整中文菜单链路（如 工匠中心/工匠管理/工匠申请）：
+  // 在原始菜单树按 path（去查询参数）找节点，未注册的子页面按最长 path 前缀兜底，再沿 parentId 回溯到根
+  const resolveMenuLabel = (entryPath: string): string | null => {
+    const pathname = entryPath.split('?')[0]
+    const flat: NavMenu[] = []
+    const walk = (items: NavMenu[]) => {
+      for (const item of items) {
+        flat.push(item)
+        if (item.children?.length) walk(item.children)
       }
-    } catch {
-      CompanyMessage.error('提交失败')
-    } finally {
-      setSubmitting(false)
     }
+    walk(allMenus)
+    const target =
+      flat.find((m) => m.path === pathname) ??
+      flat
+        .filter((m) => m.path && pathname.startsWith(m.path))
+        .sort((a, b) => (b.path?.length ?? 0) - (a.path?.length ?? 0))[0]
+    if (!target) return null
+    const byId = new Map(flat.filter((m) => m.id != null).map((m) => [m.id, m]))
+    const chain: string[] = []
+    let cur: NavMenu | undefined = target
+    const visited = new Set<number>()
+    while (cur && cur.id != null && !visited.has(cur.id)) {
+      visited.add(cur.id)
+      chain.unshift(cur.label)
+      cur = cur.parentId != null ? byId.get(cur.parentId) : undefined
+    }
+    return chain.join('/') || null
+  }
+
+  useEffect(() => {
+    let ignore = false
+    fetchStartEntries()
+      .then((res) => {
+        if (ignore) return
+        if (res.code === 200 && res.data) {
+          setEntries(res.data)
+        } else {
+          CompanyMessage.error(res.message || '审批入口加载失败')
+        }
+      })
+      .catch(() => {
+        if (!ignore) CompanyMessage.error('审批入口加载失败')
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  const handleOpen = (entry: StartEntryItem) => {
+    if (!entry.enabled || !entry.entryPath) return
+    navigate(entry.entryPath)
   }
 
   return (
-    <FormPageTemplate
-      title="发起审批"
-      submitLoading={submitting}
-      submitText="提交"
-      cancelText="重置"
-      onSubmit={() => form.submit()}
-      onCancel={() => form.resetFields()}
-      topContent={
-        <div style={{ color: token.colorTextSecondary, fontSize: token.fontSize }}>
-          P0 试点流程：材料申请（materialApplication），提交后进入管理员审批节点。
-        </div>
-      }
-    >
-      <SectionTitle title="申请信息" />
-      <CompanyForm form={form} layout="vertical" onFinish={onFinish} style={{ maxWidth: 640 }}>
-        <CompanyForm.Item
-          name="title"
-          label="申请标题"
-          rules={[
-            { required: true, message: '请输入申请标题' },
-            { max: 100, message: '标题不超过 100 字' },
-          ]}
-        >
-          <CompanyInput placeholder="例如：办公室耗材采购申请" maxLength={100} showCount />
-        </CompanyForm.Item>
+    <CompanySpin spinning={loading}>
+      <div className="approval-start">
+        <PageTitle
+          title="发起审批"
+          actions={
+            <PageTitleActions>
+              <PageTitleActions.Text>查看我的发起审批的进度，前往</PageTitleActions.Text>
+              <PageTitleActions.Link
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/approval/mine');
+                }}
+              >
+                我发起的
+              </PageTitleActions.Link>
+            </PageTitleActions>
+          }
+        />
 
-        <CompanyForm.Item name="reason" label="申请事由" rules={[{ max: 500, message: '事由不超过 500 字' }]}>
-          <CompanyInput.TextArea rows={4} maxLength={500} showCount placeholder="说明申请背景与用途" />
-        </CompanyForm.Item>
-
-        <CompanyForm.Item name="amount" label="申请金额（元）">
-          <CompanyInputNumber min={0} precision={2} style={{ width: '100%' }} placeholder="选填" />
-        </CompanyForm.Item>
-
-        <CompanyForm.Item name="ccUserIds" label="抄送人" extra="选填，审批动态会抄送给所选同事">
-          <CompanySelect
-            mode="multiple"
-            showSearch
-            allowClear
-            optionFilterProp="label"
-            loading={usersLoading}
-            options={toUserOptions(users)}
-            placeholder="请选择抄送人"
-          />
-        </CompanyForm.Item>
-      </CompanyForm>
-    </FormPageTemplate>
+        {entries.length === 0 && !loading ? (
+          <CompanyEmpty description="暂未接入任何审批业务，请先在业务流程配置中添加绑定" />
+        ) : (
+          <div className="approval-start__grid">
+            {entries.map((entry) => {
+              const bound = entry.enabled && !!entry.processKey
+              const clickable = bound && !!entry.entryPath
+              return (
+                <CompanyCard
+                  key={entry.businessType}
+                  hoverable={clickable}
+                  className={`approval-start__card${clickable ? '' : ' approval-start__card--disabled'}`}
+                  onClick={() => handleOpen(entry)}
+                  styles={{ body: { padding: 20 } }}
+                >
+                  <div className="approval-start__card-head">
+                    <span className="approval-start__card-name">{entry.businessName || entry.businessType}</span>
+                    {entry.runningCount > 0 && (
+                      <span className="approval-start__card-count">{entry.runningCount} 进行中</span>
+                    )}
+                  </div>
+                  <div className="approval-start__card-meta">
+                    {!entry.processKey ? (
+                      <CompanyTag color="warning">未绑定流程</CompanyTag>
+                    ) : !entry.enabled ? (
+                      <CompanyTag color="warning">已停用</CompanyTag>
+                    ) : (
+                      <CompanyTag color={entry.approvalMode === 'optional' ? 'default' : 'processing'}>
+                        {entry.approvalMode === 'optional' ? '可免审' : '必审'}
+                      </CompanyTag>
+                    )}
+                    <code className="approval-start__card-type">{entry.businessType}</code>
+                  </div>
+                  <div className="approval-start__card-path" style={{ color: token.colorTextTertiary }}>
+                    <span className="approval-start__card-path-label">页面路径</span>
+                    {clickable ? (
+                      <span className="approval-start__card-path-value">
+                        {resolveMenuLabel(entry.entryPath!) ?? entry.entryPath}
+                      </span>
+                    ) : (
+                      <span className="approval-start__card-path-value">未配置</span>
+                    )}
+                  </div>
+                </CompanyCard>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </CompanySpin>
   )
 }

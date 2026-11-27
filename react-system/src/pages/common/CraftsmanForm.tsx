@@ -120,6 +120,40 @@ function urlsToFileList(urls: string[], prefix: string): UploadFile[] {
   }))
 }
 
+// —— mock 身份证识别假数据（合法 18 位格式 + 数据库查重）——
+const FAKE_ID_REGION_CODES = ['110101', '310104', '440304', '330106', '510107', '420102', '320102', '440103']
+const ID_CARD_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+const ID_CARD_CHECK_CODES = '10X98765432'
+
+/** 按 GB 11643 校验码规则生成合法格式的假身份证号（地区码 + 1970-1999 随机出生日期 + 顺序码 + 校验码） */
+function generateFakeIdCardNo(): string {
+  const region = FAKE_ID_REGION_CODES[Math.floor(Math.random() * FAKE_ID_REGION_CODES.length)]
+  const year = 1970 + Math.floor(Math.random() * 30)
+  const month = String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')
+  const day = String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')
+  const seq = String(Math.floor(Math.random() * 1000)).padStart(3, '0')
+  const body = `${region}${year}${month}${day}${seq}`
+  let sum = 0
+  for (let i = 0; i < 17; i++) sum += Number(body[i]) * ID_CARD_WEIGHTS[i]
+  return body + ID_CARD_CHECK_CODES[sum % 11]
+}
+
+/** 生成不与数据库重复的假身份证号（查 craftsman 主表 + 申请表 formData），重复则重新生成，最多尝试 10 次 */
+async function resolveUniqueFakeIdNo(): Promise<string | null> {
+  for (let i = 0; i < 10; i++) {
+    const no = generateFakeIdCardNo()
+    try {
+      const res = await fetch(`${API_ENDPOINTS.CRAFTSMEN_CHECK_IDCARD}?idCardNo=${no}`)
+      const json = (await res.json()) as { code: number; data?: boolean }
+      if (json.code !== 200) return no // 接口异常不阻塞识别流程
+      if (json.data === false) return no
+    } catch {
+      return no // 网络异常不阻塞识别流程
+    }
+  }
+  return null
+}
+
 function findCascaderPath(codes: string[]): DivisionRegion[] | null {
   const path: DivisionRegion[] = []
   let list: DivisionRegion[] = pcaCodeData as DivisionRegion[]
@@ -181,6 +215,10 @@ export default function CraftsmanForm() {
   const [idCardName, setIdCardName] = useState('')
   const [idCardIdNo, setIdCardIdNo] = useState('')
   const [idCardAge, setIdCardAge] = useState('')
+  /** 备注（申请信息区，仅申请模式展示并随申请单提交；工匠主表无此字段不落主表） */
+  const [remark, setRemark] = useState('')
+  /** 申请单类型：新建默认 add；编辑已有申请单时按本体回填，避免把「新增草稿编辑」误标为修改申请 */
+  const [applicationType, setApplicationType] = useState<'add' | 'edit'>('add')
   const [brands] = useState<BrandOption[]>(BRAND_LIST)
   const formContainerRef = useRef<HTMLDivElement>(null)
   const [colSpan, setColSpan] = useState(8)
@@ -202,10 +240,10 @@ export default function CraftsmanForm() {
   }, [])
 
   useEffect(() => {
-    fetch(`${API_ENDPOINTS.SKILLS}?size=1000`)
+    fetch(`${API_ENDPOINTS.SKILLS}?pageSize=1000`)
       .then((res) => res.json())
       .then((json) => {
-        const records = json.data?.records || []
+        const records = json.data?.list || []
         const loadedSkills: SkillOption[] = records.map((s: SkillOption) => ({
           id: s.id,
           skillName: s.skillName,
@@ -241,10 +279,10 @@ export default function CraftsmanForm() {
   }, [])
 
   useEffect(() => {
-    fetch(`${API_ENDPOINTS.SYS_USERS}?size=1000`)
+    fetch(`${API_ENDPOINTS.SYS_USERS}?pageSize=1000`)
       .then((res) => res.json())
       .then((json) => {
-        const records = json.data?.records || json.data || []
+        const records = json.data?.list || json.data || []
         setUserOptions(records.map((u: { userAccount: string; name: string }) => ({
           value: u.userAccount,
           label: `${u.name}（${u.userAccount}）`,
@@ -416,6 +454,9 @@ export default function CraftsmanForm() {
           const json = await res.json()
           if (!cancelled && json.code === 200 && json.data) {
             const formDataStr = json.data.formData
+            // 申请单备注不随 formData 落库，从申请单本体字段回填
+            setRemark(typeof json.data.remark === 'string' ? json.data.remark : '')
+            setApplicationType(json.data.applicationType === 'edit' ? 'edit' : 'add')
             if (formDataStr) {
               const parsed = JSON.parse(formDataStr)
               applyEditData(parsed as CraftsmanEditData)
@@ -482,8 +523,14 @@ export default function CraftsmanForm() {
     if (!url) return
     if (side === 'front') {
       setRecognizingFront(true)
-      setTimeout(() => {
-        const idCardNo = idCardIdNo || '110101199001011234'
+      setTimeout(async () => {
+        // mock 假数据：用户手填的身份证号优先；否则生成合法假号并对比数据库（重复则重新生成）
+        const idCardNo = idCardIdNo || (await resolveUniqueFakeIdNo())
+        if (!idCardNo) {
+          setRecognizingFront(false)
+          CompanyMessage.error('生成的测试数据与已有记录重复，请手动填写身份证号')
+          return
+        }
         let age = idCardAge
         if (!age && /^\d{17}[\dXx]$/.test(idCardNo)) {
           const y = idCardNo.substring(6, 10)
@@ -492,9 +539,9 @@ export default function CraftsmanForm() {
           const birth = new Date(`${y}-${m}-${d}`)
           const now = new Date()
           let calculated = now.getFullYear() - birth.getFullYear()
-            const m0 = now.getMonth() - birth.getMonth()
-            if (m0 < 0 || (m0 === 0 && now.getDate() < birth.getDate())) calculated--
-            if (!isNaN(calculated) && calculated >= 0) age = String(calculated)
+          const m0 = now.getMonth() - birth.getMonth()
+          if (m0 < 0 || (m0 === 0 && now.getDate() < birth.getDate())) calculated--
+          if (!isNaN(calculated) && calculated >= 0) age = String(calculated)
         }
         const randomNames = ['张建国', '李明华', '王秀英', '赵志强', '刘德才', '陈玉芬', '杨永福', '周桂兰', '吴国栋', '孙丽萍']
         const randomName = randomNames[Math.floor(Math.random() * randomNames.length)]
@@ -730,6 +777,8 @@ export default function CraftsmanForm() {
     return {
       name: 'file',
       action: API_ENDPOINTS.FILE_UPLOAD,
+      // antd Upload 走 XHR，不经过全局 fetch 包装，需手动携带 token（否则 401）
+      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       accept,
       listType: 'picture-card',
       maxCount,
@@ -782,8 +831,9 @@ export default function CraftsmanForm() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        applicationType: 'add',
+        applicationType,
         applicant: idCardName,
+        remark,
         formData: payload,
       }),
     })
@@ -803,7 +853,7 @@ export default function CraftsmanForm() {
         const res = await fetch(`${API_ENDPOINTS.CRAFTSMAN_APPLICATIONS}/${editId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ applicationType: 'add', applicant: idCardName, formData: payload }),
+          body: JSON.stringify({ applicationType, applicant: idCardName, remark, formData: payload }),
         })
         const json = await res.json()
         if (json.code === 200) {
@@ -862,7 +912,7 @@ export default function CraftsmanForm() {
         const updateRes = await fetch(`${API_ENDPOINTS.CRAFTSMAN_APPLICATIONS}/${editId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ applicationType: 'add', applicant: idCardName, formData: payload }),
+          body: JSON.stringify({ applicationType, applicant: idCardName, remark, formData: payload }),
         })
         const updateJson = await updateRes.json()
         if (updateJson.code !== 200) {
@@ -937,14 +987,14 @@ export default function CraftsmanForm() {
               </CompanyCol>
               <CompanyCol span={colSpan}>
                 <CompanyForm.Item label="申请单类型">
-                  <Input value={isEdit ? '工匠变更申请' : '工匠新增申请'} disabled />
+                  <Input value={applicationType === 'edit' ? '工匠修改申请' : '工匠新增申请'} disabled />
                 </CompanyForm.Item>
               </CompanyCol>
             </CompanyRow>
             <CompanyRow gutter={24}>
               <CompanyCol span={24}>
                 <CompanyForm.Item label="备注">
-                  <Input.TextArea rows={2} placeholder="请输入" />
+                  <Input.TextArea rows={2} placeholder="请输入" value={remark} onChange={(e) => setRemark(e.target.value)} />
                 </CompanyForm.Item>
               </CompanyCol>
             </CompanyRow>

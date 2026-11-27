@@ -43,19 +43,56 @@ public class SysAuthApplyController {
         return Result.success(entity);
     }
 
-    /** 我的申请列表（仅本人，可按状态筛选） */
+    /** 我的申请列表（仅本人，筛选字段与列表字段一致） */
     @GetMapping("/mine")
     @RequirePerm("page:my-apply")
     public Result<PageResult<SysAuthApply>> mine(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
-            @RequestParam(required = false) String status) {
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String targetName,
+            @RequestParam(required = false) Integer tempDays,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String createTimeFrom,
+            @RequestParam(required = false) String createTimeTo,
+            @RequestParam(required = false) String grantTimeFrom,
+            @RequestParam(required = false) String grantTimeTo,
+            @RequestParam(required = false) String rejectComment) {
         JwtUser user = UserContext.get();
-        Page<SysAuthApply> page = new Page<>(current, size);
+        Page<SysAuthApply> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<SysAuthApply> query = new LambdaQueryWrapper<>();
         query.eq(SysAuthApply::getApplicantId, user.userId());
         if (status != null && !status.isEmpty()) {
             query.eq(SysAuthApply::getStatus, status);
+        }
+        if (targetName != null && !targetName.isEmpty()) {
+            query.like(SysAuthApply::getTargetName, targetName);
+        }
+        // tempDays=0 表示永久（库中存 NULL），>0 为临时天数
+        if (tempDays != null) {
+            if (tempDays == 0) {
+                query.isNull(SysAuthApply::getTempDays);
+            } else {
+                query.eq(SysAuthApply::getTempDays, tempDays);
+            }
+        }
+        if (reason != null && !reason.isEmpty()) {
+            query.like(SysAuthApply::getReason, reason);
+        }
+        if (createTimeFrom != null && !createTimeFrom.isEmpty()) {
+            query.ge(SysAuthApply::getCreateTime, createTimeFrom);
+        }
+        if (createTimeTo != null && !createTimeTo.isEmpty()) {
+            query.le(SysAuthApply::getCreateTime, createTimeTo + " 23:59:59");
+        }
+        if (grantTimeFrom != null && !grantTimeFrom.isEmpty()) {
+            query.ge(SysAuthApply::getGrantTime, grantTimeFrom);
+        }
+        if (grantTimeTo != null && !grantTimeTo.isEmpty()) {
+            query.le(SysAuthApply::getGrantTime, grantTimeTo + " 23:59:59");
+        }
+        if (rejectComment != null && !rejectComment.isEmpty()) {
+            query.like(SysAuthApply::getRejectComment, rejectComment);
         }
         query.orderByDesc(SysAuthApply::getCreateTime);
         Page<SysAuthApply> result = sysAuthApplyService.page(page, query);

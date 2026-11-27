@@ -30,13 +30,13 @@ public class PageDefinitionController {
     @GetMapping
     @RequirePerm("page:page-generator") // 页面定义属开发工具（V2.1 §11）
     public Result<PageResult<PageDefinition>> list(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "20") Integer pageSize,
             @RequestParam(required = false) String pageKey,
             @RequestParam(required = false) String pageName,
             @RequestParam(required = false) String status) {
 
-        Page<PageDefinition> page = new Page<>(current, size);
+        Page<PageDefinition> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<PageDefinition> query = new LambdaQueryWrapper<>();
 
         if (pageKey != null && !pageKey.isEmpty()) {

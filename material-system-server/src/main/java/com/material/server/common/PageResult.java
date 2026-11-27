@@ -3,34 +3,37 @@ package com.material.server.common;
 import java.io.Serializable;
 import java.util.List;
 
+/**
+ * 统一分页响应契约：list / pageNum / pageSize（对齐 company-ui PageResponse）。
+ */
 public class PageResult<T> implements Serializable {
     private static final long serialVersionUID = 1L;
 
-    private List<T> records;
+    private List<T> list;
     private long total;
-    private long current;
-    private long size;
+    private long pageNum;
+    private long pageSize;
 
     public PageResult() {
     }
 
-    public PageResult(List<T> records, long total, long current, long size) {
-        this.records = records;
+    public PageResult(List<T> list, long total, long pageNum, long pageSize) {
+        this.list = list;
         this.total = total;
-        this.current = current;
-        this.size = size;
+        this.pageNum = pageNum;
+        this.pageSize = pageSize;
     }
 
-    public static <T> PageResult<T> of(List<T> records, long total, long current, long size) {
-        return new PageResult<>(records, total, current, size);
+    public static <T> PageResult<T> of(List<T> list, long total, long pageNum, long pageSize) {
+        return new PageResult<>(list, total, pageNum, pageSize);
     }
 
-    public List<T> getRecords() {
-        return records;
+    public List<T> getList() {
+        return list;
     }
 
-    public void setRecords(List<T> records) {
-        this.records = records;
+    public void setList(List<T> list) {
+        this.list = list;
     }
 
     public long getTotal() {
@@ -41,19 +44,19 @@ public class PageResult<T> implements Serializable {
         this.total = total;
     }
 
-    public long getCurrent() {
-        return current;
+    public long getPageNum() {
+        return pageNum;
     }
 
-    public void setCurrent(long current) {
-        this.current = current;
+    public void setPageNum(long pageNum) {
+        this.pageNum = pageNum;
     }
 
-    public long getSize() {
-        return size;
+    public long getPageSize() {
+        return pageSize;
     }
 
-    public void setSize(long size) {
-        this.size = size;
+    public void setPageSize(long pageSize) {
+        this.pageSize = pageSize;
     }
 }

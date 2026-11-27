@@ -24,10 +24,13 @@ public class SysDomainServiceImpl extends ServiceImpl<SysDomainMapper, SysDomain
     private final SysUserDomainMapper sysUserDomainMapper;
 
     @Override
-    public IPage<SysDomain> page(Page<SysDomain> page, String domainName, Integer status) {
+    public IPage<SysDomain> page(Page<SysDomain> page, String domainName, String domainKey, Integer status) {
         LambdaQueryWrapper<SysDomain> query = new LambdaQueryWrapper<>();
         if (domainName != null && !domainName.isEmpty()) {
             query.like(SysDomain::getDomainName, domainName);
+        }
+        if (domainKey != null && !domainKey.isEmpty()) {
+            query.like(SysDomain::getDomainKey, domainKey);
         }
         if (status != null) {
             query.eq(SysDomain::getStatus, status);

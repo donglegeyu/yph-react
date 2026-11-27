@@ -7,7 +7,12 @@ public record TaskVO(
         String taskName,
         String processInstanceId,
         String processName,
+        String businessName,
         String title,
         String applicantName,
-        LocalDateTime createTime) {
+        String applicantDeptName,
+        LocalDateTime createTime,
+        LocalDateTime startTime,
+        String prevTaskName,
+        String prevOperatorName) {
 }
